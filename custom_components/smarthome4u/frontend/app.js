@@ -14,6 +14,7 @@ import { renderRooms } from "./view-rooms.js";
 import { renderActivities } from "./view-activities.js";
 import { renderDevices, resetDevicesTab } from "./view-devices.js";
 import { renderSettings } from "./view-settings.js";
+import { APP_VERSION } from "./version.js";
 
 /* Uživatel vidí jen to, co denně používá. Automatizace, zařízení
    a integrace patří technikovi - jinak z toho je nepřehledná hromada. */
@@ -303,7 +304,19 @@ function paintNav() {
 
 async function loadModel() {
   try {
-    state.model = await api.model(initialModelLoad);
+    const model = await api.model(initialModelLoad);
+    if (model.version && model.version !== APP_VERSION) {
+      zrusitOpakovani();
+      closeDialog();
+      state.model = null;
+      state.editing = false;
+      await draw();
+      showNotice(t.startup.updateAvailable, false);
+      el.notice?.append(" ", h("button", { class: "button button--ghost", type: "button",
+        text: t.startup.reload, onclick: () => window.location.reload() }));
+      return;
+    }
+    state.model = model;
     initialModelLoad = false;
 
     // Režim se řídí přihlášeným účtem. Správce domácnosti nastavuje,

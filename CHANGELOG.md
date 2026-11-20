@@ -2,6 +2,13 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.25]
+
+- Stav domu zachovává tři řádky ve svislém rozložení. Při změně rozměrů
+  se přizpůsobí velikost textu, ikon a mezer.
+- Vydání panelu používají samostatný název webového prvku. Pokud otevřený
+  panel při načtení dat zjistí jinou verzi serveru, nabídne nové načtení.
+
 ## [0.19.24]
 
 - Stav domu při změně velikosti zachovává celý přehled i ovládání na kartě.

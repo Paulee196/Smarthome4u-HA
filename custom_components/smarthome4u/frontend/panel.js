@@ -14,6 +14,7 @@ import { ucinnyMotiv, UDALOST as MOTIV_ZMENEN } from "./theme.js";
 import { setHost } from "./ui.js";
 import { mount, applyIncoming } from "./app.js";
 import { t } from "./i18n.js";
+import { APP_VERSION } from "./version.js";
 
 const BATCH_MS = 200;
 const STYLE_FILES = ["tokens.css", "style.css"];
@@ -375,6 +376,7 @@ class Smarthome4uPanel extends HTMLElement {
   }
 }
 
-if (!customElements.get("smarthome4u-panel")) {
-  customElements.define("smarthome4u-panel", Smarthome4uPanel);
+const componentName = `smarthome4u-panel-v${APP_VERSION.replaceAll(".", "-")}`;
+if (!customElements.get(componentName)) {
+  customElements.define(componentName, Smarthome4uPanel);
 }

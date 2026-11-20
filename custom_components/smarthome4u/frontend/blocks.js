@@ -37,6 +37,9 @@ export const MAX_SLOUPCU = 4;
 const FREE_MIN_WIDTH = 50;
 const FREE_MIN_HEIGHT = 64;
 const STATUS_MIN_WIDTH_PX = 144;
+const STATUS_REFERENCE_WIDTH = 480;
+const STATUS_REFERENCE_HEIGHT = 320;
+const STATUS_MIN_SCALE = 0.82;
 const ROOM_PREVIEW_LIMIT = 8;
 const EDIT_COMMON = ["title", "icon", "color", "height", "cols"];
 let selectedBlock = null;
@@ -366,9 +369,10 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
       positions.set(block.id, { x: 0, y: bottom + 20,
         w: block[positionKey]?.w || (mobileEditor ? 1000 : 400), h: block[positionKey]?.h || 220 });
     }
-    return ulozitSestavu(ctx, { columns, blocks: next.map((block) => ({
-      ...block, [positionKey]: positions.get(block.id),
-    })) });
+    return ulozitSestavu(ctx, { columns, blocks: next.map((block) => {
+      const { x, y, w, h, fixed } = positions.get(block.id);
+      return { ...block, [positionKey]: { x, y, w, h, ...(fixed ? { fixed } : {}) } };
+    }) });
   };
   const editorCtx = ctx.editing ? { ...ctx,
     moveDashboardEntity: (sourceId, targetId, ref, index) => {
@@ -555,7 +559,7 @@ function fitStageContent(stage, positions, elements) {
       element.classList.remove("dashboard-stage__card--compact", "dashboard-stage__card--preview",
         "dashboard-stage__card--controls");
       const content = element.querySelector(".dashboard-block");
-      if (isStatus) place.h = Math.max(saved.h, statusContentHeight(element, w));
+      if (isStatus) fitStatusDimensions(element, place);
       if (saved.fixed && !isStatus) {
         const summary = element.querySelector(".dashboard-stage__summary");
         if (content) {
@@ -619,6 +623,7 @@ function applyFreePosition(element, place) {
   element.style.top = `${place.y}px`;
   element.style.width = `${place.w / 10}%`;
   element.style.height = `${place.h}px`;
+  if (place.statusScale != null) element.style.setProperty("--status-scale", place.statusScale);
 }
 
 function displayedPlace(element, saved) {
@@ -628,6 +633,7 @@ function displayedPlace(element, saved) {
     y: Math.min(10000, Math.round(parseFloat(element.style.top))),
     w: Math.round(parseFloat(element.style.width) * 10),
     h: Math.min(2000, Math.round(parseFloat(element.style.height))),
+    statusScale: element.style.getPropertyValue("--status-scale") || undefined,
   };
 }
 
@@ -636,18 +642,25 @@ function statusWidthFloor(stageWidth) {
   return Math.min(1000, Math.max(FREE_MIN_WIDTH, Math.ceil(STATUS_MIN_WIDTH_PX * 1000 / stageWidth)));
 }
 
-function statusContentHeight(element, width) {
+function fitStatusDimensions(element, place) {
   // Ve pevné výšce by měření panelu hlásilo nastavenou výšku, ne jeho obsah.
   // Po změření vrať inline rozměry i při pouhé kontrole formuláře.
   const originalWidth = element.style.width;
   const originalHeight = element.style.height;
-  element.style.width = `${width / 10}%`;
+  const originalScale = element.style.getPropertyValue("--status-scale");
+  const width = element.parentElement.clientWidth * place.w / 1000;
+  const scale = Math.max(STATUS_MIN_SCALE, Math.min(1, width / STATUS_REFERENCE_WIDTH,
+    place.h / STATUS_REFERENCE_HEIGHT));
+  element.style.width = `${place.w / 10}%`;
   element.style.height = "auto";
+  element.style.setProperty("--status-scale", scale);
   const content = element.querySelector(".dashboard-block--type-status");
   const height = content.offsetHeight;
   element.style.width = originalWidth;
   element.style.height = originalHeight;
-  return Math.max(FREE_MIN_HEIGHT, height);
+  element.style.setProperty("--status-scale", originalScale);
+  place.h = Math.max(place.h, height);
+  place.statusScale = scale;
 }
 
 function freePointer(event, id, element, positions, select, save, syncSize, move) {
@@ -735,11 +748,12 @@ function resizeFreeCard(event, id, edge, element, stage, positions, select, save
         Math.min(10000, bottom - FREE_MIN_HEIGHT, start.y + changeY));
       h = start.h + start.y - y;
     }
+    const next = { x, y, w, h, fixed: true };
     if (isStatus) {
-      h = Math.max(h, statusContentHeight(element, w));
-      if (edge.includes("n")) y = Math.max(0, start.y + start.h - h);
+      fitStatusDimensions(element, next);
+      if (edge.includes("n")) next.y = Math.max(0, start.y + start.h - next.h);
     }
-    return { x, y, w, h, fixed: true };
+    return next;
   });
 }
 
@@ -822,7 +836,7 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
           for (const { key, scale, input } of inputs) next[key] = Math.round(input.valueAsNumber * scale);
           error.hidden = next.x + next.w <= 1000;
           if (!error.hidden) return;
-          if (isStatus) next.h = Math.max(next.h, statusContentHeight(element, next.w));
+          if (isStatus) fitStatusDimensions(element, next);
           apply.disabled = true;
           positions.set(id, next);
           applyFreePosition(element, next);

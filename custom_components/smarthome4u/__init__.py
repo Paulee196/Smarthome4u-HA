@@ -37,7 +37,8 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-WEBCOMPONENT = "smarthome4u-panel"
+# Custom elements cannot be redefined in a browser tab that has an older panel.
+WEBCOMPONENT = f"smarthome4u-panel-v{VERSION.replace('.', '-')}"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -143,7 +144,7 @@ async def _serve_files(hass: HomeAssistant, store: dict) -> bool:
             [StaticPathConfig(STATIC_URL, str(folder), False)]
             + [
                 StaticPathConfig(f"/smarthome4u-files/{version}/{file}", str(folder / file), False)
-                for version in ("0.19.20", "0.19.21", "0.19.22", "0.19.23")
+                for version in ("0.19.21", "0.19.22", "0.19.23", "0.19.24")
                 for file in ("tokens.css", "style.css")
             ]
         )

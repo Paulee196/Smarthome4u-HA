@@ -21,6 +21,8 @@ function vyjmenovat(jmena) {
 export const t = {
   appName: "Smarthome4u",
   startup: {
+    updateAvailable: "SmartHome4U byl aktualizován. Načtěte panel znovu.",
+    reload: "Načíst novou verzi",
     loading: "Načítám panel…",
     failed: "Panel se nepodařilo načíst.",
     retry: "Zkusit znovu",
