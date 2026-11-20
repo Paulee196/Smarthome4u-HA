@@ -889,6 +889,7 @@ export const t = {
     positionWPercent: "Šířka (%)",
     positionH: "Výška (px)",
     applySize: "Použít rozměry",
+    roomDevices: "Upravit všechna zařízení místnosti",
     sizeOutside: "Šířka a poloha zleva smí dát dohromady nejvýše 100 %.",
     openFullCard: "Otevřít celou kartu",
     phoneCardSize: "Zobrazení na telefonu",

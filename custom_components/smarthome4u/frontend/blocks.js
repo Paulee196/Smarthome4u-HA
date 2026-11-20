@@ -36,11 +36,13 @@ import {
 export const MAX_SLOUPCU = 4;
 const FREE_MIN_WIDTH = 50;
 const FREE_MIN_HEIGHT = 64;
+const ROOM_PREVIEW_LIMIT = 8;
 const EDIT_COMMON = ["title", "icon", "color", "height", "cols"];
 let selectedBlock = null;
 let editorTab = "card";
 let editorDevice = null;
 let cardSection = "content";
+let expandedRoomDevices = null;
 let releaseStageLayout;
 let saveQueue = Promise.resolve();
 let saveRevision = 0;
@@ -227,6 +229,7 @@ export function vykreslitPlochu(root, ctx) {
     editorDevice = null;
     selectedBlock = null;
     editorTab = window.innerWidth < 700 ? "list" : "card";
+    expandedRoomDevices = null;
   }
   const preset = ctx.model.preset || "overview";
   let sestava = ctx.model.board?.blocks
@@ -406,7 +409,11 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
   for (const [index, block] of orderedBlocks.entries()) {
     const content = jedenBlok(editorCtx, block, blocks, columns, save,
       () => select(block.id),
-      (roomId) => select(block.id, roomId, "card", true),
+      (roomId, showDevices = false) => {
+        cardSection = "content";
+        if (showDevices) expandedRoomDevices = `${preset}/${block.id}/${roomId}`;
+        select(block.id, roomId, "card", true);
+      },
       selectedBlock?.preset === preset && selectedBlock.id === block.id);
     if (!content) continue;
     const element = ctx.editing ? content : h("div", {}, content);
@@ -1091,6 +1098,33 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
       font.addEventListener("change", () => updateRoom({ fontSize: Number(font.value) }));
       panel.append(h("div", { class: "dashboard-editor__range" },
         [field(t.editor.fontSize, font), value]));
+      const key = `${ctx.model.preset || "overview"}/${block.id}/${roomId}`;
+      const devices = h("details", { class: "dashboard-studio__room-devices",
+        open: expandedRoomDevices === key },
+      h("summary", { text: t.editor.roomDevices }));
+      const renderDevices = () => {
+        if (devices.children.length > 1) return;
+        const entities = room.entities || [];
+        const refs = entities.map((entity) => ctx.entityRef(entity));
+        const current = { id: `auto-${roomId}`, type: "entities",
+          entities: visibleRoomRefs(room, layout, ctx.entityRef),
+          sizes: layout.sizes || {}, tileStyles: layout.tileStyles || {} };
+        devices.append(mrizkaZarizeni({ ...ctx, model: { ...ctx.model, scenes: [] },
+          allEntities: () => entities }, current, (next) => updateRoom({
+          entities: next.entities,
+          excluded: refs.filter((ref) => !next.entities.includes(ref)),
+          sizes: next.sizes,
+          tileStyles: next.tileStyles,
+        })));
+      };
+      if (devices.open) renderDevices();
+      devices.addEventListener("toggle", () => {
+        if (devices.open) {
+          expandedRoomDevices = key;
+          renderDevices();
+        } else if (expandedRoomDevices === key) expandedRoomDevices = null;
+      });
+      panel.append(devices);
       return panel;
     }
   }
@@ -1735,11 +1769,15 @@ function automatickeMistnosti(ctx, blok, ulozit, selectRoom) {
         sizes: next.sizes || {}, tileStyles: next.tileStyles || {},
       },
     } });
-    const shown = ctx.editing ? tileBlock : { ...tileBlock, entities: visible.slice(0, 8) };
+    const shown = { ...tileBlock, entities: visible.slice(0, ROOM_PREVIEW_LIMIT) };
+    const hiddenRefs = visible.slice(ROOM_PREVIEW_LIMIT);
     const cards = h("div", { class: "auto-rooms__tiles" },
-      mrizkaZarizeni(roomCtx, shown, saveRoom));
-    const more = !ctx.editing && visible.length > 8
-      ? button(t.dashboardManager.showMore(visible.length - 8), () => {
+      mrizkaZarizeni(roomCtx, shown, (next) => saveRoom({
+        ...next, entities: [...new Set([...(next.entities || []), ...hiddenRefs])],
+      })));
+    const more = hiddenRefs.length
+      ? button(t.dashboardManager.showMore(hiddenRefs.length), () => {
+        if (ctx.editing) return selectRoom?.(key, true);
         cards.replaceChildren(mrizkaZarizeni(roomCtx, tileBlock, saveRoom));
         more.remove();
       }, "button--ghost") : null;

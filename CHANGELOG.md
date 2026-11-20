@@ -2,6 +2,11 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.21]
+
+- Automatické místnosti v editoru zobrazují stejně dlouhý náhled jako hotový
+  dashboard. V nastavení místnosti lze rozbalit a upravit i zbývající zařízení.
+
 ## [0.19.20]
 
 - Editor na počítači používá stejnou šířku plátna jako hotový dashboard.

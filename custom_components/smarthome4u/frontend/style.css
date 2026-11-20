@@ -3136,6 +3136,7 @@ textarea.input {
 .dashboard-studio__dimensions > .button { justify-self: start; }
 .dashboard-studio__dimensions > p { margin: 0; color: var(--sh-error); }
 .dashboard-studio__dimension-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: var(--sh-gap-sm); }
+.dashboard-studio__room-devices > summary { cursor: pointer; padding: var(--sh-gap-sm) 0; }
 .dashboard-studio__choices { display: grid; gap: var(--sh-gap-sm); }
 .dashboard-studio__library { margin-top: var(--sh-gap-md); padding-top: var(--sh-gap-md); border-top: 1px solid var(--sh-border); }
 .dashboard-editor__fields + .dashboard-studio__library { margin-top: var(--sh-gap-md); }
