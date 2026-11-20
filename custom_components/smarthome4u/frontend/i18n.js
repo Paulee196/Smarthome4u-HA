@@ -891,6 +891,8 @@ export const t = {
     applySize: "Použít rozměry",
     roomDevices: "Upravit všechna zařízení místnosti",
     sizeOutside: "Šířka a poloha zleva smí dát dohromady nejvýše 100 %.",
+    statusSizeHint: "Výška se přizpůsobí tak, aby zůstaly čitelné všechny stavy a tlačítko.",
+    statusPhoneSize: "Stav domu na telefonu využívá šířku plochy. Výška odpovídá obsahu.",
     openFullCard: "Otevřít celou kartu",
     phoneCardSize: "Zobrazení na telefonu",
     phoneCardFull: "Celá karta",

@@ -2,6 +2,11 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.24]
+
+- Stav domu při změně velikosti zachovává celý přehled i ovládání na kartě.
+  Výška se přizpůsobuje textu a na telefonu se použije stejná karta.
+
 ## [0.19.23]
 
 - Kompaktní karta scény, skriptu nebo tlačítka pojmenuje dostupnou akci
