@@ -141,6 +141,16 @@ class Home:
         if oprava.get("kind"):
             schopnost = capability.reclassify(schopnost, oprava["kind"], attributes)
 
+        forwarded = {key: attributes[key] for key in FORWARDED_ATTRIBUTES if key in attributes}
+        if state.entity_id == "sensor.zahradni_zavlaha_stav":
+            for key in ("message", "next_run"):
+                value = attributes.get(key)
+                if isinstance(value, str):
+                    forwarded[key] = value[:240]
+            remaining = attributes.get("remaining_seconds")
+            if type(remaining) in (int, float) and 0 <= remaining <= 86400:
+                forwarded["remaining_seconds"] = remaining
+
         return {
             "id": state.entity_id,
             # Persistentní identita. entity_id je jen měnitelný atribut.
@@ -155,11 +165,7 @@ class Home:
             "capability": schopnost,
             "overridden": bool(oprava.get("kind")),
             "size": self._velikost(state.entity_id),
-            "attributes": {
-                key: attributes[key]
-                for key in FORWARDED_ATTRIBUTES
-                if key in attributes
-            },
+            "attributes": forwarded,
             "category": entry.entity_category.value
             if entry and entry.entity_category
             else None,

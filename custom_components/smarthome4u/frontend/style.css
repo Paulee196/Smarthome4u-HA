@@ -3103,6 +3103,19 @@ textarea.input {
 .dashboard-studio__type:focus-visible { border-color: var(--sh-accent); background: var(--sh-accent-quiet); }
 .dashboard-studio__type-copy { display: grid; gap: 2px; min-width: 0; }
 .dashboard-studio__type-copy small { color: var(--sh-text-muted); line-height: 1.35; }
+.dashboard-card-setup { display: grid; gap: var(--sh-gap-sm); min-width: 0; }
+.dashboard-card-setup h2 { margin: 0; }
+.dashboard-card-setup__selection { display: grid; gap: 4px; margin: 0; padding-left: 1.4em; }
+.dashboard-card-setup__selection li { padding-block: 2px; }
+.dashboard-card-setup__selection li .button { margin-left: 4px; }
+.dashboard-card-setup__preview { display: grid; gap: 6px; padding: 8px;
+  border: 1px dashed var(--sh-border); border-radius: 10px; min-width: 0; }
+.dashboard-card-setup__preview .cards { grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr)); }
+.dashboard-card-setup__preview .panel { padding: 8px; min-width: 0; }
+.irrigation-card { display: grid; gap: 8px; }
+.irrigation-card__line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.irrigation-card progress { width: 100%; accent-color: var(--sh-accent); }
+.irrigation-card p { margin: 0; overflow-wrap: anywhere; }
 .dashboard-editor__panel-toggle { display: none; }
 @media (max-width: 1100px) {
   .dashboard-editor--free { grid-template-columns: 1fr; }

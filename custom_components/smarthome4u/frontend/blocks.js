@@ -10,8 +10,9 @@
  */
 
 import { api } from "./api.js";
+import { cardSetup, CONFIGURABLE_CARDS, configuredCardTitle } from "./card-setup.js";
 import { COLORS, ICONS } from "./appearance.js";
-import { t } from "./i18n.js";
+import { describeState, t } from "./i18n.js";
 import { card, openControls, watch } from "./controls.js";
 import { povolitPretahovani, ATRIBUT_KLICE } from "./dnd.js";
 import { moveDashboardEntity, visibleRoomRefs } from "./dashboard-transfer.js";
@@ -62,6 +63,7 @@ export const BLOKY = {
     render: (ctx, blok) => prehravac(ctx, blok) },
   lights: { glyf: "lighting", fields: EDIT_COMMON, render: (ctx, blok, ulozit) => rozsvicena(ctx, blok, ulozit) },
   scenes: { glyf: "scenes", fields: EDIT_COMMON, render: (ctx, blok, ulozit) => sceny(ctx, blok, ulozit) },
+  irrigation: { glyf: "water", fields: EDIT_COMMON, render: (ctx, blok) => zalivka(ctx, blok) },
   rooms: { glyf: "rooms", fields: EDIT_COMMON, render: (ctx) => mistnosti(ctx) },
   auto_rooms: { glyf: "rooms", fields: [...EDIT_COMMON, "roomView"],
     render: (ctx, blok, ulozit, selectRoom) =>
@@ -91,6 +93,7 @@ export const NABIDKA = [
   "floorplan",
   "metric",
   "scenes",
+  "irrigation",
   "rooms",
   "lights",
   "playing",
@@ -567,23 +570,48 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
     }
   } else if (tab === "add") {
     const used = new Set(blocks.map((block) => block.type));
-    content.append(h("p", { class: "muted", text: t.editor.addBlockHint }));
-    for (const type of NABIDKA) {
-      if (JEDNOU.has(type) && used.has(type)) continue;
-      content.append(h("button", { class: "dashboard-studio__type", type: "button",
-        onclick: () => {
-          const block = novyBlok(type);
-          const bottom = Math.max(0, ...[...positions.values()].map((p) => p.y + p.h));
-          positions.set(block.id, { x: 0, y: bottom + 20, w: 400,
-            h: type === "playing" ? 380 : 220 });
-          selectedBlock = { preset: ctx.model.preset, id: block.id };
-          editorTab = "card";
-          save([...blocks, block]);
-        } }, [icon(BLOKY[type].glyf), h("span", { class: "dashboard-studio__type-copy" }, [
-        h("strong", { text: t.blocks[type] }),
-        h("small", { text: t.blocksHint[type] || "" }),
-      ])]));
-    }
+    const add = async (block) => {
+      const bottom = Math.max(0, ...[...positions.values()].map((p) => p.y + p.h));
+      const configured = CONFIGURABLE_CARDS.has(block.type);
+      const width = block.cols ? Math.round(1000 * block.cols / columns) : 400;
+      const height = block.type === "playing" ? 380 : configured
+        ? Math.max(220, 105 + Math.ceil((block.entities?.length || 0) / 2) * 130) : 220;
+      const onPhone = editorDevice === "phone";
+      positions.set(block.id, { x: 0, y: bottom + 20,
+        w: configured && onPhone ? 1000 : width, h: height });
+      if (configured) {
+        for (const [key, device] of [
+          ["position", "tablet"], ["positionPhone", "phone"], ["positionDesktop", "desktop"],
+        ]) {
+          if (editorDevice === device || !blocks.length || !blocks.every((item) => item[key])) continue;
+          const lowest = Math.max(...blocks.map((item) => item[key].y + item[key].h));
+          block[key] = { x: 0, y: lowest + 20, w: device === "phone" ? 1000 : width, h: height };
+        }
+      }
+      selectedBlock = { preset: ctx.model.preset || "overview", id: block.id };
+      editorTab = "card";
+      await save([...blocks, block]);
+    };
+    const showCatalog = () => {
+      content.replaceChildren(h("p", { class: "muted", text: t.editor.addBlockHint }));
+      for (const type of NABIDKA) {
+        if (JEDNOU.has(type) && used.has(type)) continue;
+        content.append(h("button", { class: "dashboard-studio__type", type: "button",
+          onclick: () => {
+            const block = novyBlok(type);
+            if (!CONFIGURABLE_CARDS.has(type)) return add(block);
+            content.replaceChildren(cardSetup(ctx, block, {
+              commit: add, back: showCatalog, columns, creating: true,
+              preview: type === "irrigation" ? (draft) => zalivka(ctx, draft, false) : null,
+            }));
+            content.querySelector("input")?.focus();
+          } }, [icon(BLOKY[type].glyf), h("span", { class: "dashboard-studio__type-copy" }, [
+          h("strong", { text: configuredCardTitle(type) }),
+          h("small", { text: t.blocksHint[type] || "" }),
+        ])]));
+      }
+    };
+    showCatalog();
   } else if (tab === "layout") {
     content.append(h("div", { class: "segmented" }, [
       ["tablet", t.editor.deviceTablet],
@@ -934,6 +962,19 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
     if (block.type === "entities" || block.type === "room") {
       panel.append(h("p", { class: "muted", text: t.editor.contentOnCanvas }));
     }
+    if (block.type === "scenes" || block.type === "irrigation") {
+      const options = h("div");
+      const open = button(t.cardSetup.configure, () => {
+        options.replaceChildren(cardSetup(ctx, draft, {
+          columns, commit: (next) => update(next),
+          back: () => { options.replaceChildren(); open.hidden = false; open.focus(); },
+          preview: block.type === "irrigation" ? (next) => zalivka(ctx, next, false) : null,
+        }));
+        open.hidden = true;
+        options.querySelector("input")?.focus();
+      }, "button--ghost");
+      panel.append(open, options);
+    }
   }
   if (section === "content") {
     panel.append(h("div", { class: "stack" }, [
@@ -1091,7 +1132,7 @@ function nabidnoutBloky(ctx, bloky, ulozit) {
 }
 
 function novyBlok(typ) {
-  const blok = { id: "b" + Date.now().toString(36), type: typ };
+  const blok = { id: `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, type: typ };
   if (typ === "entities" || typ === "room") {
     blok.title = t.blocks[typ];
     blok.entities = [];
@@ -1351,7 +1392,55 @@ async function zhasnoutVse(svetla) {
 }
 
 function sceny(ctx, blok, ulozit) {
+  if (Array.isArray(blok.entities)) {
+    const actions = blok.entities.map((ref) => ctx.entityByRef(ref)).filter((entity) =>
+      ["scene", "script"].includes(entity?.capability?.kind));
+    return ramec(blok.title || t.cardSetup.quickScenes, "scenes", actions.length
+      ? h("div", { class: "cards" }, actions.map((entity) => card(entity, { editing: ctx.editing })))
+      : emptyState(t.favorites.unavailableInBlock));
+  }
   return ramec(t.scenes.scenes, "scenes", mrizkaKaret(ctx.model.scenes, ctx, blok, ulozit));
+}
+
+function zalivka(ctx, block, live = !ctx.editing) {
+  const caption = t.cardSetup;
+  let level = block.entityRef ? ctx.entityByRef(block.entityRef) : null;
+  let status = block.statusRef ? ctx.entityByRef(block.statusRef) : null;
+  const body = h("div", { class: "irrigation-card" });
+  const paint = () => {
+    const water = level?.available && level.attributes?.unit_of_measurement === "%"
+      && String(level.state ?? "").trim() ? Number(level.state) : NaN;
+    const valid = Number.isFinite(water) && water >= 0 && water <= 100;
+    const data = status?.available ? status.attributes || {} : {};
+    const state = status?.available
+      ? caption.irrigationStates[status.state] || describeState(status).text : caption.unavailable;
+    const next = typeof data.next_run === "string" ? new Date(data.next_run) : null;
+    const remaining = Number.isFinite(data.remaining_seconds) && data.remaining_seconds > 0
+      ? caption.minutes(Math.ceil(data.remaining_seconds / 60)) : null;
+    body.replaceChildren(
+      h("div", { class: "irrigation-card__line" }, [
+        h("span", { text: caption.level }),
+        h("strong", { text: valid ? `${water.toLocaleString(undefined, { maximumFractionDigits: 1 })} %`
+          : caption.unavailable }),
+      ]),
+      ...(valid ? [h("progress", { max: 100, value: water, "aria-label": caption.level })] : []),
+      ...(block.statusRef ? [h("div", { class: "irrigation-card__line" }, [
+        h("span", { text: caption.irrigationState }), h("strong", { text: state }),
+      ])] : []),
+      ...(["blocked", "error"].includes(status?.state) && typeof data.message === "string"
+        ? [h("p", { class: "muted", text: data.message })] : []),
+      ...(remaining && ["running", "paused"].includes(status?.state)
+        ? [h("p", { class: "muted", text: remaining })] : []),
+      ...(next && Number.isFinite(next.getTime()) ? [h("div", { class: "irrigation-card__line" }, [
+        h("span", { text: caption.nextRun }),
+        h("strong", { text: next.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) }),
+      ])] : []),
+    );
+  };
+  paint();
+  if (live && level) watch(level.id, (entity) => { level = entity; paint(); });
+  if (live && status) watch(status.id, (entity) => { status = entity; paint(); });
+  return ramec(block.title || t.blocks.irrigation, "water", body);
 }
 
 function mistnosti(ctx) {

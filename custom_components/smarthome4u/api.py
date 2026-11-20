@@ -238,6 +238,7 @@ class ModelView(Sh4uView):
             selected = "overview"
         if visible and selected not in {item["id"] for item in visible}:
             selected = visible[0]["id"]
+        scene_choices = home.by_kind("scene")
         return web.json_response(
             {
                 "version": VERSION,
@@ -263,7 +264,8 @@ class ModelView(Sh4uView):
                 "weather": home.weather_summary(),
                 "roomSummaries": home.room_summaries(),
                 "rooms": home.rooms(),
-                "scenes": home.by_kind("scene")[:8],
+                "scenes": scene_choices[:8],
+                "sceneChoices": scene_choices + home.by_kind("script"),
                 "nowPlaying": home.now_playing(),
                 "attention": home.attention(),
             }
@@ -1840,8 +1842,14 @@ class DashboardView(Sh4uView):
                 novy["roomId"] = blok["roomId"][:80]
             if isinstance(blok.get("entityRef"), str):
                 ref = refs.normalize_ref(self.hass, blok["entityRef"])
-                if ref:
+                entity_id = refs.entity_id_for_ref(self.hass, ref) if ref and typ == "irrigation" else None
+                if ref and (typ != "irrigation" or (entity_id or "").startswith("sensor.")):
                     novy["entityRef"] = ref
+            if typ == "irrigation" and isinstance(blok.get("statusRef"), str):
+                ref = refs.normalize_ref(self.hass, blok["statusRef"])
+                entity_id = refs.entity_id_for_ref(self.hass, ref) if ref else None
+                if (entity_id or "").startswith("sensor."):
+                    novy["statusRef"] = ref
             if typ == "playing" and isinstance(blok.get("mediaRef"), str):
                 ref = refs.normalize_ref(self.hass, blok["mediaRef"])
                 entity_id = refs.entity_id_for_ref(self.hass, ref) if ref else None
@@ -1866,6 +1874,12 @@ class DashboardView(Sh4uView):
                     if isinstance(item, str)
                     and (ref := refs.normalize_ref(self.hass, item)) is not None
                 ]
+                if typ == "scenes":
+                    novy["entities"] = [
+                        ref for ref in dict.fromkeys(novy["entities"])
+                        if (refs.entity_id_for_ref(self.hass, ref) or "").split(".", 1)[0]
+                        in ("scene", "script")
+                    ]
 
             # Velikost jednotlivých dlaždic. Klíčem je stabilní reference.
             velikosti = blok.get("sizes")

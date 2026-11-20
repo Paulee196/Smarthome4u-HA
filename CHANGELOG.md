@@ -2,6 +2,15 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.17]
+
+- Katalog plochy nabízí nastavení a náhled před vložením karet Oblíbená
+  zařízení, Rychlé scény a Závlaha a nádrž.
+- Oblíbená zařízení i rychlé scény mají vlastní pořadí v každé kartě.
+  Rychlé scény podporují vybrané scény a skripty Home Assistanta.
+- Karta závlahy čte hladinu a volitelně stav řízení, důvod blokování nebo
+  potvrzený termín. Ovládání závlahy zajišťuje stávající rozhraní.
+
 ## [0.19.16]
 
 ### Opraveno

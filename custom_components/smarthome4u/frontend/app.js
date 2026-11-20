@@ -65,6 +65,7 @@ const ctx = {
     [
       ...(state.model?.rooms || []).flatMap((room) => room.entities || []),
       ...(state.model?.scenes || []),
+      ...(state.model?.sceneChoices || []),
       ...(state.model?.attention || []),
       ...(state.model?.summary?.alerts || []),
       ...(state.model?.nowPlaying || []),
