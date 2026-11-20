@@ -21,7 +21,7 @@ function entityChoices(ctx, type) {
   return [...new Map(candidates.map((entity) => [ctx.entityRef(entity), entity])).values()];
 }
 
-export function cardSetup(ctx, block, { commit, preview, back, columns = 4, creating = false }) {
+export function cardSetup(ctx, block, { commit, preview, back, columns = 4, creating = false, mobile = false }) {
   const irrigation = block.type === "irrigation";
   const candidates = entityChoices(ctx, block.type);
   const dialog = h("div", { class: "dashboard-card-setup" });
@@ -137,9 +137,9 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     creating && h("h2", { text: configuredCardTitle(block.type) }),
     field(t.editor.label, title),
     ...fields,
-    creating && availableWidths.length > 1 && field(t.editor.columns, width),
+    creating && !mobile && availableWidths.length > 1 && field(t.editor.columns, width),
     cardPreview,
-    h("div", { class: "row" }, [buttonSave,
+    h("div", { class: mobile ? "dashboard-card-setup__actions" : "row" }, [buttonSave,
       back && button(caption.back, back, "button--ghost")]),
   );
   redraw();

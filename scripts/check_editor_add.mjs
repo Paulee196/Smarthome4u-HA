@@ -48,7 +48,7 @@ await renderHome(document.querySelector(".shell"), ctx);
 const panel = document.querySelector(".dashboard-editor__panel");
 assert.ok(document.querySelector(".dashboard-stage--phone"));
 const add = document.querySelector(".dashboard-editor__mobile-tools [data-tab='add']");
-assert.equal(add.textContent, "Přidat kartu");
+assert.equal(add.textContent, "+Přidat kartu");
 assert.equal(panel.hidden, false);
 add.click();
 assert.ok(panel.querySelector(".dashboard-studio__type"),
@@ -56,6 +56,11 @@ assert.ok(panel.querySelector(".dashboard-studio__type"),
 const typePhone = [...panel.querySelectorAll(".dashboard-studio__type")]
   .find((item) => item.textContent.includes("Úvod plochy"));
 typePhone.click();
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.equal(saved.length, 1, "selecting a card must not save it yet on mobile");
+const confirm = [...panel.querySelectorAll("button")].find((item) => item.textContent === "Přidat na plochu");
+assert.ok(confirm, "mobile setup provides a separate confirmation");
+confirm.click();
 await new Promise((resolve) => setTimeout(resolve, 0));
 assert.equal(saved.at(-1)[2][0].positionPhone.w, 1000,
   "new phone cards use the available width");

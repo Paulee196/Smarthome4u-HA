@@ -2,6 +2,13 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.20]
+
+- Editor na počítači používá stejnou šířku plátna jako hotový dashboard.
+  Náhled při změně velikosti dál ukazuje obsah a rozměry lze zadat najednou.
+- Telefon má zvýrazněné tlačítko pro přidání a samostatný katalog s hledáním,
+  kategoriemi a potvrzením před vložením karty.
+
 ## [0.19.19]
 
 - Panel se zobrazí až po načtení obou stylů. Při výpadku načítání nabídne

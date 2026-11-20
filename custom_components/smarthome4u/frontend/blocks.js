@@ -108,6 +108,11 @@ export const NABIDKA = [
 
 /* Bloky, které mají smysl jen jednou. */
 const JEDNOU = new Set(["clock", "status", "rooms", "auto_rooms", "floorplan", "actions"]);
+const CARD_GROUPS = [
+  ["devices", ["entity", "entities", "room", "auto_rooms", "rooms", "floorplan"]],
+  ["actions", ["scenes", "actions", "irrigation", "playing"]],
+  ["overview", ["status", "metric", "alerts", "open", "lights", "clock", "headline"]],
+];
 
 /* ------------------------------------------------------------------ */
 /* Výchozí sestavy                                                     */
@@ -328,16 +333,18 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
     : device === "desktop" ? "positionDesktop" : "position";
   const workspace = ctx.editing ? h("div", { class: "dashboard-editor dashboard-editor--free" }) : root;
   if (ctx.editing) root.append(workspace);
-  const stage = h("div", { class: `dashboard-stage dashboard-stage--${device}`
+  const stage = h("div", { class: `dashboard-stage dashboard-stage--${device} plocha--${ctx.model.dashboardTemplate || preset}`
     + (stacked ? " dashboard-stage--stacked" : "")
     + (mobileEditor ? " dashboard-stage--mobile-editor" : "")
     + (ctx.editing ? " dashboard-stage--editing" : "") });
   const positions = new Map();
   const elements = new Map();
-  const panel = ctx.editing ? h("aside", { class: "dashboard-editor__panel" }) : null;
+  const panel = ctx.editing ? h("aside", { class: "dashboard-editor__panel",
+    "aria-label": t.editor.properties }) : null;
   const phoneToolbar = mobileEditor ? h("nav", { class: "dashboard-editor__mobile-tools",
     "aria-label": t.editor.title }) : null;
   if (phoneToolbar) workspace.append(phoneToolbar);
+  if (panel) workspace.append(panel);
   workspace.append(stage);
   const save = (next, reorder = false) => {
     if (reorder) {
@@ -387,7 +394,8 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
   if (phoneToolbar) {
     for (const [tab, label] of [["list", t.editor.cardsOnBoard], ["add", t.editor.addCard]]) {
       const control = button(label, () => select(selectedBlock?.id || null, null, tab, true),
-        "button--ghost");
+        tab === "add" ? "dashboard-editor__primary-add" : "button--ghost");
+      if (tab === "add") control.prepend(h("span", { "aria-hidden": "true", text: "+" }));
       control.dataset.tab = tab;
       phoneToolbar.append(control);
     }
@@ -404,13 +412,15 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
     const element = ctx.editing ? content : h("div", {}, content);
     element.classList.add("dashboard-stage__card");
     const label = block.title || configuredCardTitle(block.type) || t.blocks[block.type];
-    const summary = button(label, () => {
-      if (ctx.editing) return select(block.id, null, "card", true);
-      const content = jedenBlok(ctx, block, blocks, columns, save, null, null, false);
-      if (content) dialog(label, content);
-    }, "dashboard-stage__summary");
-    summary.title = label;
-    element.append(summary);
+    if (!ctx.editing) {
+      const summary = button(label, () => {
+        const fullCard = jedenBlok(ctx, block, blocks, columns, save, null, null, false);
+        if (fullCard) dialog(label, fullCard);
+      }, "button--ghost dashboard-stage__summary");
+      summary.dataset.label = label;
+      summary.title = label;
+      element.append(summary);
+    }
     if (stacked && !ctx.editing && block.phoneSize === "compact") {
       element.classList.add("dashboard-stage__card--compact");
     }
@@ -429,19 +439,32 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
           move.disabled = !orderedBlocks[index + delta];
           toolbar.append(move);
         }
+      } else {
+        edit.setAttribute("aria-label", t.editor.editCard(label));
+        edit.title = t.editor.editCard(label);
+        edit.replaceChildren(icon("edit"));
       }
     }
     if (ctx.editing && !mobileEditor) {
+      const body = element.querySelector(".dashboard-block");
+      if (body) {
+        const frame = h("div", { class: "dashboard-stage__body" });
+        body.replaceWith(frame);
+        frame.append(body);
+      }
       element.addEventListener("pointerdown", (event) => {
         if (event.target.closest("button, input, select, textarea, [data-resize]")) return;
         moveFreeCard(event, block.id, element, stage, positions, () => select(block.id),
-          () => save(blocks));
+          () => save(blocks), syncSize);
       });
       for (const edge of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
         element.append(h("button", { class: `dashboard-stage__handle dashboard-stage__handle--${edge}`,
           type: "button", "data-resize": edge, "aria-label": `${t.editor.size}: ${block.title || t.blocks[block.type]}`,
           onpointerdown: (event) => resizeFreeCard(event, block.id, edge, element,
-            stage, positions, () => select(block.id), () => save(blocks)) }));
+            stage, positions, () => {
+              cardSection = "size";
+              select(block.id);
+            }, () => save(blocks), syncSize) }));
       }
     }
     elements.set(block.id, element);
@@ -467,8 +490,7 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
       }
       element.style.width = `${w / 10}%`;
       const content = element.querySelector(".dashboard-block") || element;
-      const h = Math.min(2000, Math.max(140,
-        Math.ceil((content.scrollHeight + (ctx.editing ? 20 : 0)) / 10) * 10));
+      const h = Math.min(2000, Math.max(140, Math.ceil(content.scrollHeight / 10) * 10));
       place = { x: rowX, y: rowY, w, h };
       rowX += w;
       rowHeight = Math.max(rowHeight, h);
@@ -481,7 +503,6 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
   if (ctx.editing) {
     if (!elements.size) stage.append(h("p", { class: "dashboard-stage__empty",
       text: t.editor.emptyCanvasHint }));
-    workspace.append(panel);
     const current = selectedBlock?.preset === preset && elements.has(selectedBlock.id)
       ? selectedBlock : { id: blocks[0]?.id || null, roomId: null };
     select(current.id, current.roomId, blocks.length ? editorTab : "add");
@@ -489,13 +510,22 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
     stage.append(h("div", { class: "dashboard-stage__empty" },
       emptyState(blocks.length ? t.editor.noVisibleBlocks : t.editor.emptyBoard)));
   }
+
+  function syncSize(place) {
+    for (const input of panel.querySelectorAll("[data-dimension]")) {
+      const key = input.dataset.dimension;
+      input.value = key === "x" || key === "w" ? place[key] / 10 : place[key];
+    }
+  }
 }
 
 function fitStageContent(stage, positions, elements) {
   const layout = () => {
+    if (stage.classList.contains("dashboard-stage--dragging")) return;
     const occupied = [];
-    const stageWidth = stage.getBoundingClientRect().width;
-    const ordered = [...positions].sort(([, a], [, b]) => a.y - b.y || a.x - b.x);
+    const stageWidth = stage.clientWidth;
+    const ordered = [...positions].sort(([, a], [, b]) =>
+      Number(Boolean(b.fixed)) - Number(Boolean(a.fixed)) || a.y - b.y || a.x - b.x);
     for (const [id, saved] of ordered) {
       const element = elements.get(id);
       if (!element) continue;
@@ -506,18 +536,28 @@ function fitStageContent(stage, positions, elements) {
       const place = { ...saved, w, x: Math.min(saved.x, 1000 - w) };
       element.style.width = `${w / 10}%`;
       element.style.height = "auto";
-      element.classList.remove("dashboard-stage__card--compact");
-      const needsSpace = element.offsetHeight > saved.h
-        || element.scrollWidth > element.clientWidth + 1;
+      element.classList.remove("dashboard-stage__card--compact", "dashboard-stage__card--preview");
+      const content = element.querySelector(".dashboard-block");
       if (saved.fixed) {
-        element.classList.toggle("dashboard-stage__card--compact", needsSpace);
+        const summary = element.querySelector(".dashboard-stage__summary");
+        if (content && summary) {
+          const needsSpace = Math.max(content.offsetHeight, content.scrollHeight) > saved.h + 1
+            || content.scrollWidth > content.clientWidth + 1;
+          const preview = needsSpace && element.clientWidth >= 200 && saved.h >= 145;
+          element.classList.toggle("dashboard-stage__card--preview", preview);
+          element.classList.toggle("dashboard-stage__card--compact", needsSpace && !preview);
+          content.inert = needsSpace;
+          summary.textContent = preview ? t.editor.openFullCard : summary.dataset.label;
+          summary.setAttribute("aria-label", preview
+            ? `${t.editor.openFullCard} · ${summary.dataset.label}` : summary.dataset.label);
+        }
       } else {
-        place.h = Math.max(saved.h, element.offsetHeight || 0);
-      }
-      for (const earlier of occupied) {
-        if (place.x < earlier.x + earlier.w && earlier.x < place.x + place.w
-            && place.y < earlier.y + earlier.h + 16 && earlier.y < place.y + place.h + 16) {
-          place.y = earlier.y + earlier.h + 16;
+        place.h = Math.max(saved.h, content?.offsetHeight || element.offsetHeight || 0);
+        for (const earlier of [...occupied].sort((a, b) => a.y - b.y)) {
+          if (place.x < earlier.x + earlier.w && earlier.x < place.x + place.w
+              && place.y < earlier.y + earlier.h + 16 && earlier.y < place.y + place.h + 16) {
+            place.y = earlier.y + earlier.h + 16;
+          }
         }
       }
       occupied.push(place);
@@ -539,11 +579,8 @@ function fitStageContent(stage, positions, elements) {
   });
   observer.observe(stage);
   for (const element of elements.values()) {
-    for (const child of element.children) {
-      if (child.classList.contains("dashboard-block") || element.classList.contains("dashboard-block")) {
-        observer.observe(child);
-      }
-    }
+    const body = element.querySelector(".dashboard-block");
+    if (body) observer.observe(body);
   }
   return () => { observer.disconnect(); if (frame !== undefined) cancelAnimationFrame(frame); };
 }
@@ -555,53 +592,60 @@ function applyFreePosition(element, place) {
   element.style.height = `${place.h}px`;
 }
 
-function freePointer(event, id, element, positions, select, save, move) {
+function displayedPlace(element, saved) {
+  return {
+    ...saved,
+    x: Math.round(parseFloat(element.style.left) * 10),
+    y: Math.min(10000, Math.round(parseFloat(element.style.top))),
+    w: Math.round(parseFloat(element.style.width) * 10),
+    h: Math.min(2000, Math.round(parseFloat(element.style.height))),
+  };
+}
+
+function freePointer(event, id, element, positions, select, save, syncSize, move) {
   if (event.button !== 0) return;
   event.preventDefault();
   event.stopPropagation();
   select();
   const pointerId = event.pointerId;
-  const initial = { ...positions.get(id) };
-  // U přizpůsobených karet začínej od okraje, který uživatel vidí.
-  const visual = initial.fixed ? initial : {
-    ...initial,
-    x: Math.min(1000 - FREE_MIN_WIDTH, Math.round(parseFloat(element.style.left) * 10)),
-    y: parseFloat(element.style.top),
-    w: Math.round(parseFloat(element.style.width) * 10),
-    h: Math.min(2000, element.offsetHeight),
-  };
-  let changed = false;
+  const stage = element.parentElement;
+  const visual = displayedPlace(element, positions.get(id));
+  let target = visual;
+  stage.classList.add("dashboard-stage--dragging");
   function onMove(next) {
     if (next.pointerId !== pointerId) return;
-    const place = move(visual, next.clientX - event.clientX, next.clientY - event.clientY);
-    if (!place) return;
-    changed = true;
-    positions.set(id, place);
-    applyFreePosition(element, place);
+    target = move(visual, next.clientX - event.clientX, next.clientY - event.clientY) || visual;
+    applyFreePosition(element, target);
+    syncSize(target);
+  }
+  function stop() {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", cancel);
+    stage.classList.remove("dashboard-stage--dragging");
   }
   function end(next) {
     if (next.pointerId !== pointerId) return;
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", end);
-    window.removeEventListener("pointercancel", cancel);
-    if (changed) save();
+    stop();
+    if (["x", "y", "w", "h"].every((key) => target[key] === visual[key])) return;
+    positions.set(id, target);
+    save();
   }
   function cancel(next) {
     if (next.pointerId !== pointerId) return;
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", end);
-    window.removeEventListener("pointercancel", cancel);
-    positions.set(id, initial);
+    stop();
     applyFreePosition(element, visual);
+    syncSize(visual);
   }
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", end);
   window.addEventListener("pointercancel", cancel);
 }
 
-function moveFreeCard(event, id, element, stage, positions, select, save) {
-  const width = stage.getBoundingClientRect().width || 1;
-  freePointer(event, id, element, positions, select, save, (start, dx, dy) => {
+function moveFreeCard(event, id, element, stage, positions, select, save, syncSize) {
+  const width = stage.clientWidth || 1;
+  freePointer(event, id, element, positions, select, save, syncSize, (start, dx, dy) => {
+    if (Math.abs(dx) + Math.abs(dy) < 3) return;
     let x = Math.round((start.x + dx / width * 1000) / 10) * 10;
     let y = Math.round((start.y + dy) / 10) * 10;
     const nearX = Math.max(10, Math.round(12 / width * 1000));
@@ -622,11 +666,11 @@ function moveFreeCard(event, id, element, stage, positions, select, save) {
   });
 }
 
-function resizeFreeCard(event, id, edge, element, stage, positions, select, save) {
-  const width = stage.getBoundingClientRect().width || 1;
-  freePointer(event, id, element, positions, select, save, (start, dx, dy) => {
-    const changeX = Math.round(dx / width * 1000 / 10) * 10;
-    const changeY = Math.round(dy / 10) * 10;
+function resizeFreeCard(event, id, edge, element, stage, positions, select, save, syncSize) {
+  const width = stage.clientWidth || 1;
+  freePointer(event, id, element, positions, select, save, syncSize, (start, dx, dy) => {
+    const changeX = Math.round(dx / width * 1000);
+    const changeY = Math.round(dy);
     let { x, y, w, h } = start;
     if (!changeX && !changeY) return;
     if (edge.includes("e")) w = Math.max(FREE_MIN_WIDTH, Math.min(1000 - x, w + changeX));
@@ -653,7 +697,7 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
     ? [["card", t.editor.properties], ["views", t.editor.viewsTab], ["theme", t.settings.theme]]
     : [["add", t.editor.addTab], ["card", t.editor.properties], ["layout", t.editor.layoutTab],
       ["views", t.editor.viewsTab], ["theme", t.settings.theme]];
-  root.append(h("nav", { class: "dashboard-studio__tabs" }, tabs.map(([key, label]) =>
+  if (!mobileEditor || tab !== "add") root.append(h("nav", { class: "dashboard-studio__tabs" }, tabs.map(([key, label]) =>
     h("button", { class: key === tab ? "dashboard-studio__tab dashboard-studio__tab--active"
       : "dashboard-studio__tab", type: "button", text: label,
       onclick: () => select(id, roomId, key) }))));
@@ -679,7 +723,7 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
       },
     }))));
     const block = selected;
-    content.append(renderBlockPanel(ctx, blocks, columns,
+    if (cardSection !== "size" || roomId) content.append(renderBlockPanel(ctx, blocks, columns,
       block, save, elements.get(id), roomId, cardSection));
     if (mobileEditor && cardSection === "content" && ["entities", "room"].includes(block?.type)) {
       content.append(zarizeni(ctx, block, (next) => save(
@@ -694,31 +738,38 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
         ? { ...item, phoneSize: input.value } : item)));
       content.append(field(t.editor.phoneCardSize, input));
     } else if (cardSection === "size" && block) {
-      const place = positions.get(id);
-      content.append(h("p", { class: "muted", text: t.editor.sizedCardHint }));
-      if (place) for (const [key, label, max] of [
-        ["x", t.editor.positionX, 1000 - place.w], ["y", t.editor.positionY, 10000],
-        ["w", t.editor.positionW, 1000], ["h", t.editor.positionH, 2000],
-      ]) {
-        const input = h("input", { class: "input", type: "number",
-          min: key === "w" ? FREE_MIN_WIDTH : key === "h" ? FREE_MIN_HEIGHT : 0,
-          max, value: place[key] });
-        input.addEventListener("change", () => {
-          if (input.value === "" || !input.validity.valid) {
-            input.value = positions.get(id)[key];
-            return;
-          }
-          const next = { ...positions.get(id), [key]: input.valueAsNumber };
-          if (next.x + next.w > 1000) {
-            input.value = positions.get(id)[key];
-            return;
-          }
-          if (key === "w" || key === "h") next.fixed = true;
-          positions.set(id, next);
-          applyFreePosition(elements.get(id), next);
-          save(blocks);
+      const element = elements.get(id);
+      if (element) {
+        const place = displayedPlace(element, positions.get(id));
+        const error = h("p", { role: "alert", hidden: true });
+        const specs = [
+          ["w", t.editor.positionWPercent, FREE_MIN_WIDTH / 10, 100, 10],
+          ["h", t.editor.positionH, FREE_MIN_HEIGHT, 2000, 1],
+          ["x", t.editor.positionXPercent, 0, (1000 - FREE_MIN_WIDTH) / 10, 10],
+          ["y", t.editor.positionY, 0, 10000, 1],
+        ];
+        const inputs = specs.map(([key, label, min, max, scale]) => {
+          const input = h("input", { class: "input", type: "number",
+            min, max, step: 1 / scale, required: true, value: place[key] / scale,
+            "data-dimension": key });
+          return { key, scale, input, field: field(label, input) };
         });
-        content.append(field(label, input));
+        const apply = h("button", { class: "button", type: "submit", text: t.editor.applySize });
+        const form = h("form", { class: "dashboard-studio__dimensions", onsubmit: async (event) => {
+          event.preventDefault();
+          if (apply.disabled) return;
+          const next = { fixed: true };
+          for (const { key, scale, input } of inputs) next[key] = Math.round(input.valueAsNumber * scale);
+          error.hidden = next.x + next.w <= 1000;
+          if (!error.hidden) return;
+          apply.disabled = true;
+          positions.set(id, next);
+          applyFreePosition(element, next);
+          try { await save(blocks); } finally { apply.disabled = false; }
+        } }, [h("div", { class: "dashboard-studio__dimension-fields" }, inputs.map((spec) => spec.field)),
+          apply, error]);
+        error.textContent = t.editor.sizeOutside;
+        content.append(form);
       }
     }
   } else if (tab === "add") {
@@ -730,50 +781,78 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
       const height = block.type === "playing" ? 380 : configured
         ? Math.max(220, 105 + Math.ceil((block.entities?.length || 0) / 2) * 130) : 220;
       const onPhone = mobileEditor || editorDevice === "phone";
-      positions.set(block.id, { x: 0, y: bottom + 20,
+      positions.set(block.id, { x: 0, y: Math.min(10000, bottom + 20),
         w: onPhone ? 1000 : width, h: height });
-      if (configured) {
-        for (const [key, device] of [
-          ["position", "tablet"], ["positionPhone", "phone"], ["positionDesktop", "desktop"],
-        ]) {
-          if ((mobileEditor ? "phone" : editorDevice) === device
-              || !blocks.length || !blocks.every((item) => item[key])) continue;
-          const lowest = Math.max(...blocks.map((item) => item[key].y + item[key].h));
-          block[key] = { x: 0, y: lowest + 20, w: device === "phone" ? 1000 : width, h: height };
-        }
+      for (const [key, device] of [
+        ["position", "tablet"], ["positionPhone", "phone"], ["positionDesktop", "desktop"],
+      ]) {
+        if ((mobileEditor ? "phone" : editorDevice) === device || !blocks.length) continue;
+        const places = blocks.map((item) => item[key] || (device === "desktop" ? item.position : null));
+        if (!places.every(Boolean)) continue;
+        const lowest = Math.max(...places.map((place) => place.y + place.h));
+        block[key] = { x: 0, y: Math.min(10000, lowest + 20), w: device === "phone" ? 1000 : width, h: height };
       }
       selectedBlock = { preset: ctx.model.preset || "overview", id: block.id };
       editorTab = mobileEditor ? "list" : "card";
       await save([...blocks, block]);
     };
-    const showCatalog = () => {
-      const search = h("input", { class: "input", type: "search", placeholder: t.editor.searchCards });
+    const showCatalog = (initialQuery = "", focus = false) => {
+      const title = h("h2", { tabindex: -1, text: t.editor.addCard });
+      const search = h("input", { class: "input", type: "search",
+        "aria-label": t.editor.searchCards, placeholder: t.editor.searchCards, value: initialQuery });
       const choices = h("div", { class: "dashboard-studio__choices" });
       const norm = (value) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+      const choose = (type) => {
+        const block = novyBlok(type);
+        const back = () => showCatalog(search.value, true);
+        if (!CONFIGURABLE_CARDS.has(type) && !mobileEditor) return add(block);
+        if (CONFIGURABLE_CARDS.has(type)) {
+          content.replaceChildren(cardSetup(ctx, block, {
+            commit: add, back, columns, creating: true, mobile: mobileEditor,
+            preview: type === "irrigation" ? (draft) => zalivka(ctx, draft, false) : null,
+          }));
+        } else {
+          const confirm = button(t.cardSetup.add, async () => {
+            confirm.disabled = true;
+            try { await add(block); } finally { confirm.disabled = false; }
+          });
+          content.replaceChildren(h("div", { class: "dashboard-card-setup" }, [
+            h("h2", { text: configuredCardTitle(type) }),
+            h("p", { text: t.blocksHint[type] }),
+            h("div", { class: "dashboard-card-setup__actions" }, [
+              confirm, button(t.cardSetup.back, back, "button--ghost"),
+            ]),
+          ]));
+        }
+        const heading = content.querySelector("h2");
+        heading.tabIndex = -1;
+        heading.focus();
+      };
+      const renderType = (type) => h("button", { class: "dashboard-studio__type",
+        type: "button", onclick: () => choose(type) },
+      [icon(BLOKY[type].glyf), h("span", { class: "dashboard-studio__type-copy" }, [
+        h("strong", { text: configuredCardTitle(type) }),
+        h("small", { text: t.blocksHint[type] || "" }),
+      ]), mobileEditor && h("span", { class: "dashboard-studio__type-chevron", "aria-hidden": "true", text: "›" })]);
       const update = () => {
         const query = norm(search.value.trim());
         const matching = NABIDKA.filter((type) => !(JEDNOU.has(type) && used.has(type))
           && norm(`${configuredCardTitle(type)} ${t.blocksHint[type] || ""}`).includes(query));
-        choices.replaceChildren(...matching.map(type =>
-          h("button", { class: "dashboard-studio__type", type: "button",
-          onclick: () => {
-            const block = novyBlok(type);
-            if (!CONFIGURABLE_CARDS.has(type)) return add(block);
-            content.replaceChildren(cardSetup(ctx, block, {
-              commit: add, back: showCatalog, columns, creating: true,
-              preview: type === "irrigation" ? (draft) => zalivka(ctx, draft, false) : null,
-            }));
-            content.querySelector("input")?.focus();
-          } }, [icon(BLOKY[type].glyf), h("span", { class: "dashboard-studio__type-copy" }, [
-            h("strong", { text: configuredCardTitle(type) }),
-            h("small", { text: t.blocksHint[type] || "" }),
-          ])])));
-        if (!matching.length) choices.append(emptyState(t.editor.noMatchingCards));
+        if (!matching.length) choices.replaceChildren(emptyState(t.editor.noMatchingCards));
+        else if (!mobileEditor || query) choices.replaceChildren(...matching.map(renderType));
+        else choices.replaceChildren(...CARD_GROUPS.map(([group, types]) => {
+          const cards = types.filter((type) => matching.includes(type)).map(renderType);
+          return cards.length ? h("section", { class: "dashboard-studio__category" }, [
+            h("h3", { text: t.editor.cardGroups[group] }), ...cards,
+          ]) : null;
+        }).filter(Boolean));
       };
       search.addEventListener("input", update);
-      content.replaceChildren(h("p", { class: "muted", text: t.editor.addBlockHint }),
+      if (mobileEditor) content.replaceChildren(title, search, choices);
+      else content.replaceChildren(h("p", { class: "muted", text: t.editor.addBlockHint }),
         field(t.editor.searchCards, search), choices);
       update();
+      if (focus) (mobileEditor ? title : search).focus();
     };
     showCatalog();
   } else if (tab === "layout") {
