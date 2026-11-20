@@ -2,6 +2,15 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.18]
+
+- Telefon má v režimu úprav tlačítka **Přidat kartu** a **Karty na ploše**
+  nad seznamem. Kartu lze otevřít k úpravě a přemístit tlačítky Výš a Níže.
+- Nastavení a karty na počítači se posouvají společně se stránkou. Obsah
+  volných karet se promítne do dostupné výšky plátna.
+- V katalogu lze hledat podle názvu karty. Ve výběru zařízení funguje i
+  hledání místnosti a v úpravách je zobrazená aktuální verze panelu.
+
 ## [0.19.17]
 
 - Katalog plochy nabízí nastavení a náhled před vložením karet Oblíbená

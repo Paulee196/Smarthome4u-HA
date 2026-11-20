@@ -47,11 +47,16 @@ document.querySelector(".shell").replaceChildren();
 await renderHome(document.querySelector(".shell"), ctx);
 const panel = document.querySelector(".dashboard-editor__panel");
 assert.ok(document.querySelector(".dashboard-stage--phone"));
-assert.ok(panel.classList.contains("dashboard-editor__panel--collapsed"));
-const toggle = panel.querySelector(".dashboard-editor__panel-toggle");
-assert.ok(toggle.textContent.includes("Přidat prvek"));
-toggle.click();
-assert.ok(!panel.classList.contains("dashboard-editor__panel--collapsed"));
+const add = document.querySelector(".dashboard-editor__mobile-tools [data-tab='add']");
+assert.equal(add.textContent, "Přidat kartu");
+assert.equal(panel.hidden, false);
+add.click();
 assert.ok(panel.querySelector(".dashboard-studio__type"),
   "phone editor must expose the same card catalog");
+const typePhone = [...panel.querySelectorAll(".dashboard-studio__type")]
+  .find((item) => item.textContent.includes("Úvod plochy"));
+typePhone.click();
+await new Promise((resolve) => setTimeout(resolve, 0));
+assert.equal(saved.at(-1)[2][0].positionPhone.w, 1000,
+  "new phone cards use the available width");
 console.log("Editor add panel and dashboard save: OK");

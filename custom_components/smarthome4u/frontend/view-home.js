@@ -12,6 +12,7 @@ import { t } from "./i18n.js";
 import { api } from "./api.js";
 import { vykreslitPlochu } from "./blocks.js";
 import { h, button, toast } from "./ui.js";
+import { APP_VERSION } from "./version.js";
 
 export async function renderHome(root, ctx) {
   const preset = ctx.model.preset || "overview";
@@ -62,7 +63,9 @@ function listaUprav(ctx, preset) {
   }
   return h("section", { class: "editbar" }, [
     h("div", { class: "editbar__text" }, [
-      h("span", { class: "editbar__title", text: t.editor.title }),
+      h("span", { class: "editbar__title" }, [
+        t.editor.title, h("small", { class: "editbar__version", text: `v${APP_VERSION}` }),
+      ]),
       h("span", { class: "editbar__hint", text: t.editor.hint }),
     ]),
     h("div", { class: "row editbar__actions" }, [

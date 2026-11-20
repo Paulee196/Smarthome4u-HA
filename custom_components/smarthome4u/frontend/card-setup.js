@@ -85,6 +85,8 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     [level, status].forEach(control => control.addEventListener("change", redraw));
   } else {
     const original = new Map(candidates.map(entity => [ctx.entityRef(entity), entity]));
+    const roomNames = new Map((ctx.model.rooms || []).flatMap(room =>
+      (room.entities || []).map(entity => [ctx.entityRef(entity), room.name || ""])));
     const search = h("input", { class: "input", type: "search", placeholder: t.studio.search });
     const choice = selectInput([{ value: "", label: t.editor.chooseEntity }]);
     const add = button(caption.addChoice, () => {
@@ -98,8 +100,11 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     const normalize = (value) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
     drawSelection = () => {
       const query = normalize(search.value.trim());
-      const options = candidates.filter(entity => !refs.includes(ctx.entityRef(entity))
-        && normalize(`${entity.name} ${entity.id}`).includes(query));
+      const options = candidates.filter(entity => {
+        const ref = ctx.entityRef(entity);
+        return !refs.includes(ref)
+          && normalize(`${entity.name} ${entity.id} ${roomNames.get(ref) || ""}`).includes(query);
+      });
       const current = choice.value;
       choice.replaceChildren(h("option", {
         value: "", text: options.length ? t.editor.chooseEntity : caption.noChoices,

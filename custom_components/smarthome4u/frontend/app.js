@@ -212,7 +212,8 @@ function paintUpravit() {
   if (!el.edit) return;
   el.edit.hidden = state.route !== "home" || !state.model?.canEditDashboard;
   const label = state.editing ? t.editor.done : t.editor.edit;
-  el.edit.replaceChildren(icon(state.editing ? "check" : "edit"));
+  el.edit.replaceChildren(icon(state.editing ? "check" : "edit"),
+    h("span", { text: label }));
   el.edit.title = label;
   el.edit.setAttribute("aria-label", label);
   el.edit.className = state.editing ? "button header__edit" :
