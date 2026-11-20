@@ -66,6 +66,13 @@ click(mediaTile.querySelector(".card__hit"));
 assert.ok(document.querySelector(".dialog"), "media tile must open controls");
 closeDialog();
 
+openControls(scene);
+click(document.querySelector(".dialog .controls .button"));
+assert.deepEqual(actions.at(-1), [scene.id, "activate", undefined]);
+assert.equal(document.querySelector(".dialog .controls .button").textContent, "Spustit scénu");
+closeDialog();
+actions.length = 0;
+
 const closeOnlyCover = entity("cover", "open", { open: false, close: true, stop: false });
 openControls(closeOnlyCover);
 assert.deepEqual([...document.querySelectorAll(".dialog .row button")]

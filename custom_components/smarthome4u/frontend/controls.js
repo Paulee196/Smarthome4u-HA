@@ -68,6 +68,12 @@ const PRIMARY = {
   timer: (e) => [e.state === "active" ? "pause" : "start"],
 };
 
+const MOMENTARY_LABELS = {
+  scene: t.builder.actions.scene,
+  script: t.builder.actions.script,
+  button: t.control.press,
+};
+
 const HAS_DETAIL = new Set([
   "light",
   "cover",
@@ -221,7 +227,8 @@ export function card(entity, volby = {}) {
     const { text, tone } = describeState(next);
 
     name.textContent = appearance.label || next.name;
-    state.textContent = text;
+    state.textContent = text || (volby.detailLabel && MOMENTARY_LABELS[kind]
+      ? (volby.onClick ? t.editor.kinds[kind] : MOMENTARY_LABELS[kind]) : "");
     if (mediaTitle) {
       mediaTitle.textContent = next.attributes?.media_title || "";
       mediaTitle.hidden = !mediaTitle.textContent;
@@ -237,7 +244,7 @@ export function card(entity, volby = {}) {
 
     if (hit.tagName === "BUTTON") {
       hit.disabled = !next.available;
-      if (primary) hit.setAttribute("aria-pressed", String(next.state === "on"));
+      if (primary && !MOMENTARY_LABELS[kind]) hit.setAttribute("aria-pressed", String(next.state === "on"));
     }
 
     if (ovladani) {
@@ -348,10 +355,17 @@ function buildControls(entity, volby = {}) {
   const { text } = describeState(entity);
   const { jenOvladani = false } = volby;
 
-  const parts = jenOvladani ? [] : [h("p", { class: "controls__state", text })];
+  const parts = !jenOvladani && text ? [h("p", { class: "controls__state", text })] : [];
   const zapinani = (e) => (jenOvladani ? null : onOffRow(e));
 
   switch (c.kind) {
+    case "scene":
+    case "script":
+    case "button":
+      if (!jenOvladani) parts.push(h("div", { class: "row" },
+        button(MOMENTARY_LABELS[c.kind], () => send(entity, ...PRIMARY[c.kind](entity)))));
+      break;
+
     case "light":
       parts.push(zapinani(entity));
       if (c.dimmable) {

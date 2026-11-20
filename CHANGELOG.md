@@ -2,6 +2,11 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.23]
+
+- Kompaktní karta scény, skriptu nebo tlačítka pojmenuje dostupnou akci
+  a nabídne ji také v detailu.
+
 ## [0.19.22]
 
 - Zmenšený Stav domu zobrazuje živé počty a otevírá celý přehled.
