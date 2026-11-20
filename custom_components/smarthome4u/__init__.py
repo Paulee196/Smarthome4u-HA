@@ -141,6 +141,11 @@ async def _serve_files(hass: HomeAssistant, store: dict) -> bool:
 
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(folder), False)]
+            + [
+                StaticPathConfig(f"/smarthome4u-files/{version}/{file}", str(folder / file), False)
+                for version in ("0.19.16", "0.19.17", "0.19.18")
+                for file in ("tokens.css", "style.css")
+            ]
         )
     except (ImportError, AttributeError):
         # Starší Home Assistant StaticPathConfig nezná.

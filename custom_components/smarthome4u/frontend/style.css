@@ -3060,6 +3060,20 @@ textarea.input {
 .dashboard-stage__card { position: absolute; min-width: 0; box-sizing: border-box; }
 .dashboard-stage__card .dashboard-block,
 .dashboard-stage__card.dashboard-block { box-sizing: border-box; overflow: visible; min-width: 0; }
+.dashboard-stage__summary { display: none; }
+.dashboard-stage__card--compact > .dashboard-block,
+.dashboard-stage__card--compact > .dashboard-stage__card-tools { display: none; }
+.dashboard-stage__card--compact > .dashboard-stage__summary {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: var(--sh-touch-target);
+  padding-inline: min(4%, var(--sh-gap-sm));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dashboard-stage--stacked .dashboard-stage__summary { height: auto; }
 .dashboard-stage__card .panel__title { min-width: 0; overflow-wrap: anywhere; }
 .dashboard-stage__card .auto-rooms__shell--sidebar .auto-rooms__nav { max-height: none; overflow-y: visible; }
 .dashboard-stage__card .auto-rooms__shell--sidebar { grid-template-columns: minmax(0, 1fr); }

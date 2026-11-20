@@ -2,6 +2,14 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.19]
+
+- Panel se zobrazí až po načtení obou stylů. Při výpadku načítání nabídne
+  opakování. Styly zůstávají dostupné i pro nedávné verze panelu v mezipaměti.
+- Ručně nastavený rozměr na počítači může začínat na 5 % šířky plochy
+  a 64 px výšky. Pokud se obsah nevejde, karta se otevře tlačítkem.
+- Na telefonu lze u každé karty zvolit celou kartu nebo kompaktní tlačítko.
+
 ## [0.19.18]
 
 - Telefon má v režimu úprav tlačítka **Přidat kartu** a **Karty na ploše**

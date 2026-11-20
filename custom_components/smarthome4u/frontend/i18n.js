@@ -20,6 +20,11 @@ function vyjmenovat(jmena) {
 
 export const t = {
   appName: "Smarthome4u",
+  startup: {
+    loading: "Načítám panel…",
+    failed: "Panel se nepodařilo načíst.",
+    retry: "Zkusit znovu",
+  },
 
   nav: {
     home: "Domů",
@@ -878,6 +883,10 @@ export const t = {
     positionY: "Poloha shora (px)",
     positionW: "Šířka (‰)",
     positionH: "Výška (px)",
+    sizedCardHint: "Když se ovládání do zadané velikosti nevejde, celou kartu otevřete klepnutím.",
+    phoneCardSize: "Zobrazení na telefonu",
+    phoneCardFull: "Celá karta",
+    phoneCardCompact: "Kompaktní tlačítko",
     singleTap: "Jedno klepnutí",
     actionDefault: "Výchozí ovládání",
     actionDetails: "Otevřít detail",

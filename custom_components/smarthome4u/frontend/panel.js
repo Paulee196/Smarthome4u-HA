@@ -13,9 +13,33 @@ import { setAuth, api } from "./api.js";
 import { ucinnyMotiv, UDALOST as MOTIV_ZMENEN } from "./theme.js";
 import { setHost } from "./ui.js";
 import { mount, applyIncoming } from "./app.js";
+import { t } from "./i18n.js";
 
-const BASE = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
 const BATCH_MS = 200;
+const STYLE_FILES = ["tokens.css", "style.css"];
+const STYLE_TIMEOUT_MS = 6000;
+let panelStyles;
+
+async function fetchStyles(cache) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), STYLE_TIMEOUT_MS);
+  try {
+    return await Promise.all(STYLE_FILES.map(async (file) => {
+      const response = await fetch(new URL(file, import.meta.url), {
+        cache, signal: controller.signal,
+      });
+      if (!response.ok || !/^text\/css\b/i.test(response.headers.get("content-type") || "")) {
+        throw new Error(`${file}: HTTP ${response.status}`);
+      }
+      const css = await response.text();
+      if (!css.includes(":host")) throw new Error(`${file}: unexpected stylesheet`);
+      return css;
+    }));
+  } finally {
+    clearTimeout(timeout);
+    controller.abort();
+  }
+}
 
 class Smarthome4uPanel extends HTMLElement {
   constructor() {
@@ -45,22 +69,7 @@ class Smarthome4uPanel extends HTMLElement {
     );
 
     if (this._ready) this._uplatnitMotiv();
-
-    if (!this._ready) {
-      this._ready = true;
-      // Panel žije uvnitř Home Assistanta. Když se nám něco nepovede,
-      // nesmí to vzít s sebou celou stránku.
-      try {
-        this._build();
-      } catch (error) {
-        console.error("[Smarthome4u] Rozhraní se nepodařilo postavit:", error);
-      }
-      try {
-        this._subscribe();
-      } catch (error) {
-        console.warn("[Smarthome4u] Živé změny stavů nejedou:", error);
-      }
-    }
+    else if (this.isConnected && !this.shadowRoot) this._boot();
   }
 
   get hass() {
@@ -91,21 +100,67 @@ class Smarthome4uPanel extends HTMLElement {
   }
 
   connectedCallback() {
-    if (this._ready) this._startClock();
+    if (this._ready) {
+      this._startClock();
+      this._startSubscription();
+      this._naZmenu = () => this._zkontrolovat();
+      window.addEventListener("resize", this._naZmenu);
+    } else if (this._hass && (!this.shadowRoot || this._resumeBoot)) {
+      this._boot();
+    }
   }
 
-  /* ---------------------------------------------------------------- */
-
-  _build() {
-    const root = this.attachShadow({ mode: "open" });
-
-    for (const file of ["tokens.css", "style.css"]) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = `${BASE}/${file}`;
-      root.append(link);
+  async _boot() {
+    this._resumeBoot = false;
+    const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+    const message = document.createElement("div");
+    message.style.cssText = "padding:24px;color:var(--primary-text-color);font:inherit";
+    message.setAttribute("role", "status");
+    message.textContent = t.startup.loading;
+    root.replaceChildren(message);
+    try {
+      panelStyles ||= fetchStyles("default").catch(() => fetchStyles("reload")).catch((error) => {
+        panelStyles = null;
+        throw error;
+      });
+      const cssFiles = await panelStyles;
+      if (!this.isConnected) {
+        this._resumeBoot = true;
+        return;
+      }
+      const styles = cssFiles.map((css) => {
+        const style = document.createElement("style");
+        style.textContent = css;
+        return style;
+      });
+      root.prepend(...styles);
+      if (styles.some((style) => !style.sheet)) throw new Error("Stylesheets were not applied");
+      this._build(root);
+      message.remove();
+      this._ready = true;
+      if (this.isConnected) this._startSubscription();
+    } catch (error) {
+      console.error("[Smarthome4u] Rozhraní se nepodařilo načíst:", error);
+      message.textContent = t.startup.failed + " ";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = t.startup.retry;
+      retry.addEventListener("click", () => this._boot(), { once: true });
+      message.append(retry);
+      root.replaceChildren(message);
     }
+  }
 
+  _startSubscription() {
+    if (this._unsubscribe) return;
+    try {
+      this._subscribe();
+    } catch (error) {
+      console.warn("[Smarthome4u] Živé změny stavů nejedou:", error);
+    }
+  }
+
+  _build(root) {
     const shell = document.createElement("div");
     shell.className = "shell";
     shell.innerHTML = `
