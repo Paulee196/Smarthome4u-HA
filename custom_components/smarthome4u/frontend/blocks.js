@@ -419,7 +419,10 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
     const element = ctx.editing ? content : h("div", {}, content);
     element.classList.add("dashboard-stage__card");
     const label = block.title || configuredCardTitle(block.type) || t.blocks[block.type];
-    if (!ctx.editing) {
+    const compact = !mobileEditor && kompaktniKarta(ctx, block, label);
+    if (compact) {
+      element.append(compact);
+    } else if (!ctx.editing) {
       const summary = button(label, () => {
         const fullCard = jedenBlok(ctx, block, blocks, columns, save, null, null, false);
         if (fullCard) dialog(label, fullCard);
@@ -429,7 +432,7 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
       element.append(summary);
     }
     if (stacked && !ctx.editing && block.phoneSize === "compact") {
-      element.classList.add("dashboard-stage__card--compact");
+      element.classList.add(compact ? "dashboard-stage__card--controls" : "dashboard-stage__card--compact");
     }
     if (ctx.editing) {
       const edit = button(t.editor.editCard(label), () => select(block.id, null, "card", true),
@@ -543,20 +546,25 @@ function fitStageContent(stage, positions, elements) {
       const place = { ...saved, w, x: Math.min(saved.x, 1000 - w) };
       element.style.width = `${w / 10}%`;
       element.style.height = "auto";
-      element.classList.remove("dashboard-stage__card--compact", "dashboard-stage__card--preview");
+      element.classList.remove("dashboard-stage__card--compact", "dashboard-stage__card--preview",
+        "dashboard-stage__card--controls");
       const content = element.querySelector(".dashboard-block");
       if (saved.fixed) {
         const summary = element.querySelector(".dashboard-stage__summary");
-        if (content && summary) {
+        if (content) {
           const needsSpace = Math.max(content.offsetHeight, content.scrollHeight) > saved.h + 1
             || content.scrollWidth > content.clientWidth + 1;
-          const preview = needsSpace && element.clientWidth >= 200 && saved.h >= 145;
-          element.classList.toggle("dashboard-stage__card--preview", preview);
-          element.classList.toggle("dashboard-stage__card--compact", needsSpace && !preview);
-          content.inert = needsSpace;
-          summary.textContent = preview ? t.editor.openFullCard : summary.dataset.label;
-          summary.setAttribute("aria-label", preview
-            ? `${t.editor.openFullCard} · ${summary.dataset.label}` : summary.dataset.label);
+          if (element.querySelector(".dashboard-stage__compact")) {
+            element.classList.toggle("dashboard-stage__card--controls", needsSpace);
+          } else if (summary) {
+            const preview = needsSpace && element.clientWidth >= 200 && saved.h >= 145;
+            element.classList.toggle("dashboard-stage__card--preview", preview);
+            element.classList.toggle("dashboard-stage__card--compact", needsSpace && !preview);
+            content.inert = needsSpace;
+            summary.textContent = preview ? t.editor.openFullCard : summary.dataset.label;
+            summary.setAttribute("aria-label", preview
+              ? `${t.editor.openFullCard} · ${summary.dataset.label}` : summary.dataset.label);
+          }
         }
       } else {
         place.h = Math.max(saved.h, content?.offsetHeight || element.offsetHeight || 0);
@@ -1404,18 +1412,40 @@ function novyBlok(typ) {
   return blok;
 }
 
+function akceEntity(block) {
+  return block.tapAction === "details" ? openControls
+    : block.tapAction === "none" ? () => {} : undefined;
+}
+
 function jednaEntita(ctx, block) {
   const entity = ctx.entityByRef(block.entityRef);
   if (!entity) return ramec(block.title || t.blocks.entity, "devices",
     emptyState(block.entityRef ? t.favorites.unavailableInBlock : t.editor.chooseEntity));
-  const onClick = block.tapAction === "details" ? openControls
-    : block.tapAction === "none" ? () => {} : undefined;
-  const tile = card(entity, { size: "xl", editing: ctx.editing, onClick });
+  const tile = card(entity, { size: "xl", editing: ctx.editing, onClick: akceEntity(block) });
   if (ctx.editing) for (const control of tile.querySelectorAll("button, input, select")) {
     control.disabled = true;
   }
   return ramec(block.title || entity.name, "devices",
     h("div", { class: "cards" }, [tile]));
+}
+
+function kompaktniKarta(ctx, block, label) {
+  if (block.type === "status") return kompaktniStavDomu(ctx, block, label);
+  if (block.type !== "entity") return null;
+  const entity = ctx.entityByRef(block.entityRef);
+  if (!entity) return null;
+
+  let current = entity;
+  const detail = h("button", { class: "button button--ghost dashboard-compact__narrow",
+    type: "button", title: label, disabled: ctx.editing,
+    "aria-label": `${label} · ${t.control.deviceControls}`,
+    onclick: () => openControls(current) }, icon(block.icon || "devices"));
+  if (!ctx.editing) watch(entity.id, (next) => { current = next; });
+  const tile = card(entity, { size: "s", editing: ctx.editing, onClick: akceEntity(block),
+    detailLabel: t.control.deviceControls,
+    appearance: { label, icon: block.icon, color: block.color } });
+  return h("div", { class: "dashboard-stage__compact dashboard-compact--entity" },
+    [h("div", { class: "dashboard-compact__tile" }, tile), detail]);
 }
 
 async function ulozitSestavu(ctx, sestava) {
@@ -1510,37 +1540,103 @@ function nadpisPlochy(ctx, blok) {
   ]);
 }
 
-function stavDomu(ctx) {
-  const souhrn = ctx.model.summary || {};
+function kategorieStavu(entity) {
+  const { kind, safety } = entity.capability || {};
+  if (kind === "light") return "lightsOn";
+  if (kind === "lock") return "unlockedCount";
+  if (kind === "cover" || (kind === "binary_sensor" && !safety
+      && ["door", "window", "garage_door", "opening"].includes(entity.deviceClass))) return "openCount";
+  return null;
+}
 
-  const status = h("div", { class: "stav" }, [
-    veta(
-      "lighting",
-      souhrn.lightsOn
-        ? t.status.lightsOn(souhrn.lightsOn, souhrn.lightNames)
-        : t.status.allLightsOff,
-      Boolean(souhrn.lightsOn),
-    ),
-    veta(
-      "lock",
-      souhrn.unlockedCount
-        ? t.status.unlocked(souhrn.unlockedCount, souhrn.unlockedNames)
-        : t.status.allLocked,
-      Boolean(souhrn.unlockedCount),
-    ),
-    veta(
-      "window",
-      souhrn.openCount
-        ? t.status.open(souhrn.openCount, souhrn.openNames)
-        : t.status.allClosed,
-      Boolean(souhrn.openCount),
-    ),
-  ]);
-  return ramec(t.blocks.status, "home", h("div", { class: "stack" }, [
-    status,
-    !ctx.editing && souhrn.lightsOn > 0 && button(t.home.allLightsOff,
-      () => zhasnoutVse(rozsvicenaSvetla(ctx)), "button--ghost"),
-  ]));
+function sledujStavDomu(ctx, paint) {
+  const tracked = new Map(ctx.allEntities().filter(kategorieStavu).map((entity) => [entity.id, entity]));
+  paint(ctx.model.summary || {}, [...tracked.values()].filter(
+    (entity) => kategorieStavu(entity) === "lightsOn" && entity.state === "on"));
+  if (ctx.editing) return;
+  for (const id of tracked.keys()) watch(id, (next) => {
+    const previous = tracked.get(id);
+    tracked.set(id, next);
+    if (previous.state === next.state && previous.name === next.name) return;
+    const active = { lightsOn: [], unlockedCount: [], openCount: [] };
+    for (const entity of tracked.values()) {
+      const category = kategorieStavu(entity);
+      const activeStates = category === "unlockedCount" ? ["unlocked"]
+        : category === "openCount" && entity.capability?.kind === "cover" ? ["open", "opening"] : ["on"];
+      if (category && activeStates.includes(entity.state)) active[category].push(entity);
+    }
+    const lights = active.lightsOn;
+    paint({
+      lightsOn: lights.length, lightNames: lights.slice(0, 5).map((entity) => entity.name),
+      unlockedCount: active.unlockedCount.length,
+      unlockedNames: active.unlockedCount.slice(0, 5).map((entity) => entity.name),
+      openCount: active.openCount.length, openNames: active.openCount.slice(0, 5).map((entity) => entity.name),
+    }, lights);
+  });
+}
+
+function radkyStavu(summary) {
+  return [
+    ["lighting", summary.lightsOn || 0, summary.lightsOn
+      ? t.status.lightsOn(summary.lightsOn, summary.lightNames || []) : t.status.allLightsOff],
+    ["lock", summary.unlockedCount || 0, summary.unlockedCount
+      ? t.status.unlocked(summary.unlockedCount, summary.unlockedNames || []) : t.status.allLocked],
+    ["window", summary.openCount || 0, summary.openCount
+      ? t.status.open(summary.openCount, summary.openNames || []) : t.status.allClosed],
+  ];
+}
+
+function stavDomu(ctx) {
+  const status = h("div", { class: "stav" });
+  let lights = [];
+  const off = button(t.home.allLightsOff, () => zhasnoutVse(lights), "button--ghost");
+  off.disabled = ctx.editing;
+  sledujStavDomu(ctx, (summary, active) => {
+    status.replaceChildren(...radkyStavu(summary).map(([iconName, count, text]) =>
+      veta(iconName, text, count > 0)));
+    lights = active;
+    off.hidden = !summary.lightsOn;
+  });
+  return ramec(t.blocks.status, "home", h("div", { class: "stack dashboard-status-body" }, [status, off]));
+}
+
+function kompaktniStavDomu(ctx, block, label) {
+  let currentSummary;
+  let currentLights;
+  let renderDetails;
+  const chips = h("span", { class: "dashboard-compact__status-chips", "aria-hidden": "true" });
+  const open = h("button", { class: "button button--ghost dashboard-compact__status-open",
+    type: "button", disabled: ctx.editing, onclick: () => {
+      const rows = h("div", { class: "stav" });
+      const off = button(t.home.allLightsOff, () => zhasnoutVse(currentLights), "button--ghost");
+      renderDetails = () => {
+        rows.replaceChildren(...radkyStavu(currentSummary).map(([glyph, count, text]) =>
+          veta(glyph, text, count > 0)));
+        off.hidden = !currentSummary.lightsOn;
+      };
+      renderDetails();
+      dialog(label, h("div", { class: "stack dashboard-status-body" }, [rows, off]), null,
+        () => { renderDetails = undefined; });
+    } }, [icon(block.icon || "home"),
+    h("span", { class: "dashboard-compact__status-title", text: label }), chips]);
+  // Otevření titulku nikdy neodešle hromadný příkaz.
+  const off = h("button", { class: "button button--ghost dashboard-compact__all-off", type: "button",
+    title: t.home.allLightsOff, "aria-label": t.home.allLightsOff, disabled: ctx.editing,
+    onclick: () => zhasnoutVse(currentLights) }, icon("power"));
+  sledujStavDomu(ctx, (summary, lights) => {
+    currentSummary = summary;
+    currentLights = lights;
+    const rows = radkyStavu(summary);
+    chips.replaceChildren(...rows.map(([glyph, count, text]) => h("span", {
+      class: "dashboard-compact__chip" + (count ? " dashboard-compact__chip--active" : ""),
+      title: text,
+    }, [icon(glyph), String(count)])));
+    open.setAttribute("aria-label", [label, ...rows.map((row) => row[2])].join(" "));
+    off.hidden = !summary.lightsOn;
+    renderDetails?.();
+  });
+  return h("div", { class: "dashboard-stage__compact dashboard-compact--status" },
+    h("div", { class: "dashboard-compact__status" }, [open, off]));
 }
 
 function metrika(ctx, blok) {

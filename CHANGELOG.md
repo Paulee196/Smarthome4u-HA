@@ -2,6 +2,12 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.19.22]
+
+- Zmenšený Stav domu zobrazuje živé počty a otevírá celý přehled.
+- Kompaktní karta jednoho zařízení má vlastní stav a akce. Z detailu
+  světla se přímo nastavuje jas, bílá nebo barva podle schopností světla.
+
 ## [0.19.21]
 
 - Automatické místnosti v editoru zobrazují stejně dlouhý náhled jako hotový

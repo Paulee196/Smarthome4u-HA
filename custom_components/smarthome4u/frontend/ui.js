@@ -124,7 +124,7 @@ export function toast(message, isError = false) {
 let openDialog = null;
 
 /** Otevře panel. Na telefonu zespodu, na desktopu uprostřed. */
-export function dialog(title, content, footer = null) {
+export function dialog(title, content, footer = null, onClose = null) {
   closeDialog();
 
   const panel = h("div", { class: "dialog", role: "dialog", "aria-modal": "true" }, [
@@ -155,7 +155,7 @@ export function dialog(title, content, footer = null) {
 
   shell().append(backdrop);
   shell().classList.add("no-scroll");
-  openDialog = backdrop;
+  openDialog = { backdrop, onClose };
 
   const focusable = panel.querySelector("input, select, button");
   if (focusable) focusable.focus();
@@ -165,9 +165,11 @@ export function dialog(title, content, footer = null) {
 
 export function closeDialog() {
   if (!openDialog) return;
-  openDialog.remove();
+  const { backdrop, onClose } = openDialog;
   openDialog = null;
+  backdrop.remove();
   shell()?.classList.remove("no-scroll");
+  onClose?.();
 }
 
 /* ------------------------------------------------------------------ */

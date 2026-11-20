@@ -35,7 +35,9 @@ export function nastavitOblibene(favorites, admin, refresh) {
 
 export function watch(entityId, update) {
   if (!watchers.has(entityId)) watchers.set(entityId, new Set());
-  watchers.get(entityId).add(update);
+  const updates = watchers.get(entityId);
+  updates.add(update);
+  return () => updates.delete(update);
 }
 
 export function clearWatchers() {
@@ -184,12 +186,13 @@ export function card(entity, volby = {}) {
   const ovladani = sOvladanim ? h("div", { class: "card__ovladani" }) : null;
   if (ovladani) children.push(ovladani);
 
-  if (detail && primary && !sOvladanim) {
+  if (!sOvladanim && ((detail && primary) || volby.detailLabel)) {
     children.push(
       h("button", {
         class: "card__more",
         type: "button",
-        "aria-label": `${entity.name} – ${t.control.value}`,
+        "aria-label": volby.detailLabel ? `${entity.name} – ${volby.detailLabel}`
+          : `${entity.name} – ${t.control.value}`,
         text: "⋯",
         onclick: () => openControls(current),
       }),
@@ -301,16 +304,13 @@ export function row(entity, extras = []) {
 
 export function openControls(entity) {
   const body = h("div", { class: "controls" });
-  const handle = dialog(entity.name, body, paticka(entity));
-
   function render(current) {
     body.replaceChildren(...buildControls(current));
   }
 
   render(entity);
-  watch(entity.id, (next) => {
-    if (handle.panel.isConnected) render(next);
-  });
+  const unwatch = watch(entity.id, render);
+  dialog(entity.name, body, paticka(entity), unwatch);
 }
 
 /** Hvězdička přidá zařízení na domovskou obrazovku. */
