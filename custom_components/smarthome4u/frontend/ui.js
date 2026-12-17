@@ -24,6 +24,14 @@ function shell() {
   return host?.querySelector(".shell") || host;
 }
 
+export function moreInfo(entity) {
+  if (!entity?.id) return;
+  closeDialog();
+  shell()?.dispatchEvent(new window.CustomEvent("hass-more-info", {
+    detail: { entityId: entity.id }, bubbles: true, composed: true,
+  }));
+}
+
 /** Vytvoří prvek. children může být text, prvek nebo pole. */
 export function h(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -155,7 +163,7 @@ export function dialog(title, content, footer = null, onClose = null) {
 
   shell().append(backdrop);
   shell().classList.add("no-scroll");
-  openDialog = { backdrop, onClose };
+  openDialog = { backdrop, onClose, opener: host?.activeElement };
 
   const focusable = panel.querySelector("input, select, button");
   if (focusable) focusable.focus();
@@ -165,10 +173,11 @@ export function dialog(title, content, footer = null, onClose = null) {
 
 export function closeDialog() {
   if (!openDialog) return;
-  const { backdrop, onClose } = openDialog;
+  const { backdrop, onClose, opener } = openDialog;
   openDialog = null;
   backdrop.remove();
   shell()?.classList.remove("no-scroll");
+  if (opener?.isConnected) opener.focus?.({ preventScroll: true });
   onClose?.();
 }
 

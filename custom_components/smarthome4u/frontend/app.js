@@ -9,6 +9,8 @@ import { t } from "./i18n.js";
 import { icon } from "./icons.js";
 import { applyStates, clearWatchers, nastavitOblibene } from "./controls.js";
 import { closeDialog, h } from "./ui.js";
+import { isEasy, rememberEasy } from "./easy.js";
+import * as dashboardBlocks from "./blocks.js";
 import { renderHome } from "./view-home.js";
 import { renderRooms } from "./view-rooms.js";
 import { renderActivities } from "./view-activities.js";
@@ -46,7 +48,9 @@ const rezimKlic = () => `${REZIM_KLIC}.${state.model?.user?.id || "anonymous"}`;
 const state = { model: null, route: "home", editing: false, rezim: "user" };
 let el = null;
 let structureRefresh = null;
+let modelRequest = 0;
 let initialModelLoad = true;
+const liveCopies = new Map();
 let cachedForecast = null;
 let forecastRequest = null;
 
@@ -100,14 +104,29 @@ const ctx = {
     // Přepíná se z nastavení, tak v něm člověk zůstane.
     bezpecne(draw());
   },
+  setEasy(mode) {
+    rememberEasy(state.model, mode);
+    bezpecne(draw().then(() => el.view.querySelector('.easy-modes [aria-pressed="true"]')?.focus()));
+  },
   startEditing() {
     if (!state.model?.canEditDashboard) return;
+    // Ani již odeslaný požadavek na pozadí nesmí přepsat rozepsanou kartu.
+    clearTimeout(structureRefresh);
+    zrusitOpakovani();
+    modelRequest++;
+    if (isEasy(state.model)) rememberEasy(state.model, false);
     state.editing = true;
     navigate("home");
   },
-  stopEditing() {
-    state.editing = false;
-    bezpecne(loadModel());
+  async stopEditing() {
+    el.edit.disabled = true;
+    try {
+      await dashboardBlocks.finishDashboardWrites?.();
+      state.editing = false;
+      await loadModel();
+    } finally {
+      el.edit.disabled = false;
+    }
   },
 };
 
@@ -150,7 +169,10 @@ export function mount(root) {
   });
   window.addEventListener("sh4u-structure-changed", () => {
     clearTimeout(structureRefresh);
-    structureRefresh = setTimeout(() => bezpecne(loadModel()), 1200);
+    if (state.editing) return;
+    structureRefresh = setTimeout(() => {
+      if (!state.editing) bezpecne(loadModel());
+    }, 1200);
   });
 
   loadModel();
@@ -163,6 +185,11 @@ export function mount(root) {
  */
 export function applyIncoming(entities) {
   try {
+    // Při přechodu mezi místnostmi nesmíme vracet staré stavy z prvního načtení.
+    for (const entity of entities || []) {
+      labelReading(entity);
+      for (const item of liveCopies.get(entity.id) || []) Object.assign(item, entity);
+    }
     applyStates(entities || []);
   } catch (error) {
     console.warn("[Smarthome4u] Změnu stavu se nepodařilo promítnout:", error);
@@ -196,6 +223,7 @@ function onRouteChange() {
   const next = readRoute();
   if (next === state.route) return;
   if (next === "devices") resetDevicesTab();
+  if (next !== "home") state.editing = false;
   state.route = next;
   closeDialog();
   bezpecne(draw());
@@ -271,12 +299,16 @@ function paintNav() {
           "aria-current": active ? "page" : null,
           onclick: () => navigate(key),
         },
-        [icon(key), h("span", { class: "nav__label", text: route.label })],
+        [icon(key), key === "scenes" && ctx.jeTechnik
+          ? h("span", { class: "nav__label" }, [
+            h("span", { class: "nav__full", text: route.label }),
+            h("span", { class: "nav__short", text: t.easy.shortScenes }),
+          ]) : h("span", { class: "nav__label", text: key === "scenes" ? t.easy.shortScenes : route.label })],
       ),
     );
     if (key === "home") {
       const dashboards = state.model?.dashboards || [];
-      if (dashboards.length) {
+      if (dashboards.length > 1) {
         el.nav.append(h("div", { class: "nav__dashboard-list" }, dashboards.map((board) =>
           h("button", {
             class: "nav__dashboard" + (state.route === "home" &&
@@ -302,9 +334,62 @@ function paintNav() {
 /* Data a vykreslení                                                   */
 /* ------------------------------------------------------------------ */
 
-async function loadModel() {
+// Distinguish identically named readings locally, without renaming any HA entity.
+const readingNames = new Map();
+function nameReadings(rooms) {
+  readingNames.clear();
+  for (const room of rooms) {
+    const groups = new Map();
+    const devices = new Map();
+    for (const e of room.entities || []) {
+      if (["switch", "light", "climate", "fan", "cover"].includes(e.capability?.kind)) {
+        if (e.deviceId) devices.set(e.deviceId, e.name);
+      }
+      if (e.capability?.kind !== "sensor") continue;
+      if (!groups.has(e.name)) groups.set(e.name, []);
+      groups.get(e.name).push(e);
+    }
+    for (const [name, group] of groups) {
+      if (group.length < 2) continue;
+      const suffix = "_" + name.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/\s+/g, "_");
+      const labels = group.map(e => {
+        const slug = e.id.split(".").pop();
+        const source = devices.get(e.deviceId) || (slug.endsWith(suffix)
+          ? slug.slice(0, -suffix.length).replaceAll("_", " ") : slug.replaceAll("_", " "));
+        return source && source !== name ? source : e.id;
+      });
+      const unique = new Set(labels).size === group.length;
+      group.forEach((e, i) => readingNames.set(e.id, { name, label: name + " · " + (unique ? labels[i] : e.id) }));
+    }
+  }
+}
+
+function labelReading(entity) {
+  const reading = readingNames.get(entity.id);
+  if (reading && entity.name === reading.name) entity.name = reading.label;
+  return entity;
+}
+
+async function loadModel({ stillCurrent } = {}) {
+  const request = ++modelRequest;
   try {
     const model = await api.model(initialModelLoad);
+    if (request !== modelRequest || (stillCurrent && !stillCurrent())) return;
+    if (stillCurrent && state.editing) {
+      // Odstranění aktivního inputu vyvolá v Chromu change. Rozpracovaný
+      // text by se tím předčasně uložil a editor by ztratil kurzor.
+      if (el.view.querySelector(".dashboard-stage--dragging")) return;
+      const active = el.view.getRootNode().activeElement;
+      if (active?.matches("input,textarea") && el.view.contains(active)) {
+        active.addEventListener("blur", () => setTimeout(() => {
+          if (state.editing && request === modelRequest && stillCurrent()) {
+            bezpecne(loadModel({ stillCurrent }));
+          }
+        }, 0), { once: true });
+        return;
+      }
+    }
+    liveCopies.clear();
     if (model.version && model.version !== APP_VERSION) {
       zrusitOpakovani();
       closeDialog();
@@ -316,7 +401,16 @@ async function loadModel() {
         text: t.startup.reload, onclick: () => window.location.reload() }));
       return;
     }
+    nameReadings(model.rooms || []);
     state.model = model;
+    if (!model.canEditDashboard) state.editing = false;
+    for (const list of [model.favorites, ...(model.rooms || []).map(room => room.entities)]) {
+      for (const item of list || []) {
+        labelReading(item);
+        if (!liveCopies.has(item.id)) liveCopies.set(item.id, []);
+        liveCopies.get(item.id).push(item);
+      }
+    }
     initialModelLoad = false;
 
     // Režim se řídí přihlášeným účtem. Správce domácnosti nastavuje,
@@ -340,6 +434,7 @@ async function loadModel() {
     zrusitOpakovani();
     await draw();
   } catch (error) {
+    if (request !== modelRequest) return;
     showNotice(error.message || t.notice.offline, true);
     paintNav();
     naplanovatOpakovani();
@@ -373,6 +468,23 @@ function zrusitOpakovani() {
   pokus = 0;
 }
 
+// Při měření nového plátna prohlížeč mezitím zmenší dokument a ořízne scrollTop.
+// Ukládáme polohu těsně před překreslením, nikoli při odeslání požadavku.
+function rememberEditorPosition(view) {
+  const panel = view.querySelector(".dashboard-editor__panel");
+  if (!panel || panel.dataset.preset !== state.model?.preset) return;
+  const scroll = [];
+  for (let node = view.parentElement; node; node = node.parentElement || node.getRootNode().host) {
+    if (node.scrollTop) scroll.push([node, node.scrollTop]);
+  }
+  const offset = panel.scrollTop;
+  return () => {
+    const next = view.querySelector(".dashboard-editor__panel");
+    if (next && next.dataset.selection === panel.dataset.selection) next.scrollTop = offset;
+    for (const [node, top] of scroll) node.scrollTop = top;
+  };
+}
+
 async function draw() {
   if (!el?.view) return;
 
@@ -384,10 +496,11 @@ async function draw() {
     console.warn("[Smarthome4u] Úklid předchozí obrazovky:", error);
   }
 
+  const restore = state.editing && rememberEditorPosition(el.view);
   el.view.replaceChildren();
   if (el.title) el.title.textContent = state.route === "home"
     ? state.model?.dashboards?.find((board) => board.id === state.model.preset)?.name
-      || route.label : route.label;
+      || route.label : state.route === "scenes" && !ctx.jeTechnik ? t.easy.shortScenes : route.label;
   paintWeather();
   updateForecast();
   paintNav();
@@ -398,6 +511,7 @@ async function draw() {
   // Prázdná obrazovka bez vysvětlení je to nejhorší, co může nastat.
   try {
     await route.render(el.view, ctx);
+    if (restore) restore();
   } catch (error) {
     console.error("[Smarthome4u] Sekce se nevykreslila:", error);
     el.view.replaceChildren(

@@ -1,8 +1,9 @@
+import { devicePicker } from "./picker.js";
 import { card } from "./controls.js";
 import { t } from "./i18n.js";
 import { button, emptyState, field, h, selectInput, textInput } from "./ui.js";
 
-export const CONFIGURABLE_CARDS = new Set(["entities", "scenes", "irrigation"]);
+export const CONFIGURABLE_CARDS = new Set(["entity", "room", "entities", "scenes", "irrigation"]);
 const MAX_CHOICES = 8;
 const LEVEL_SENSOR = "sensor.hladina_vody_nadrz_hladina_kapaliny";
 const STATUS_SENSOR = "sensor.zahradni_zavlaha_stav";
@@ -13,15 +14,17 @@ export function configuredCardTitle(type) {
     : type === "scenes" ? t.cardSetup.quickScenes : t.blocks[type];
 }
 
-function entityChoices(ctx, type) {
+export function entityChoices(ctx, type) {
   const entities = ctx.allEntities();
-  const candidates = type === "scenes" ? ctx.model.sceneChoices || ctx.model.scenes || []
+  const candidates = type === "entity" ? [...entities, ...(ctx.model.scenes || []), ...(ctx.model.sceneChoices || [])]
+    : type === "scenes" ? ctx.model.sceneChoices || ctx.model.scenes || []
     : type === "irrigation" ? entities.filter(isSensor)
       : entities.filter((entity) => entity.capability?.kind !== "unsupported");
   return [...new Map(candidates.map((entity) => [ctx.entityRef(entity), entity])).values()];
 }
 
 export function cardSetup(ctx, block, { commit, preview, back, columns = 4, creating = false, mobile = false }) {
+  const single = block.type === "entity";
   const irrigation = block.type === "irrigation";
   const candidates = entityChoices(ctx, block.type);
   const dialog = h("div", { class: "dashboard-card-setup" });
@@ -43,7 +46,7 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     saving = true;
     buttonSave.disabled = true;
     try {
-      await commit({ ...build(), title: title.value.trim() || configuredCardTitle(block.type),
+      await commit({ ...build(), title: title.value.trim() || (single ? "" : configuredCardTitle(block.type)),
         cols: creating ? Number(width.value) : block.cols });
     } finally {
       saving = false;
@@ -53,7 +56,7 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
   const cardPreview = h("div", { class: "dashboard-card-setup__preview" });
   const redraw = () => {
     drawSelection();
-    const draft = { ...build(), title: title.value.trim() || configuredCardTitle(block.type) };
+    const draft = { ...build(), title: title.value.trim() || (single ? "" : configuredCardTitle(block.type)) };
     const content = preview
       ? preview(draft)
       : h("div", { class: "cards" }, refs.map((ref) => ctx.entityByRef(ref))
@@ -63,7 +66,30 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     buttonSave.disabled = saving || !valid();
   };
 
-  if (irrigation) {
+  if (single) {
+    const source = h("div", { class: "device-source" });
+    const choose = () => {
+      const picker = devicePicker(ctx, { entities: candidates, vybrane: refs[0], filtr: () => true,
+        onVyber: ref => {
+          refs = [ref];
+          const selected = ctx.entityByRef(ref);
+          title.placeholder = selected?.name || t.blocks.entity;
+          const room = (ctx.model.rooms || []).find(r => r.entities?.some(e => ctx.entityRef(e) === ref));
+          source.replaceChildren(h("span", { text: [selected?.name, room?.name].filter(Boolean).join(" · ") }),
+            button(t.cardSetup.changeDevice, () => {
+              choose();
+              source.querySelector("input").focus();
+            }, "button--ghost"));
+          redraw();
+          buttonSave.focus();
+        } });
+      source.replaceChildren(picker);
+    };
+    build = () => ({ ...block, entityRef: refs[0] });
+    valid = () => Boolean(refs[0] && ctx.entityByRef(refs[0]));
+    fields = [source];
+    choose();
+  } else if (irrigation) {
     const levels = candidates.filter(entity => entity.attributes?.unit_of_measurement === "%");
     const choices = (items, current, label) => [
       { value: "", label },
@@ -108,7 +134,7 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
       const current = choice.value;
       choice.replaceChildren(h("option", {
         value: "", text: options.length ? t.editor.chooseEntity : caption.noChoices,
-      }), ...options.map(entity => h("option", { value: ctx.entityRef(entity), text: entity.name })));
+      }), ...options.map(entity => h("option", { value: ctx.entityRef(entity), text: [entity.name, roomNames.get(ctx.entityRef(entity))].filter(Boolean).join(" · ") })));
       choice.value = options.some(entity => ctx.entityRef(entity) === current) ? current : "";
       choice.disabled = !options.length || refs.length >= MAX_CHOICES;
       add.disabled = choice.disabled || !choice.value;
@@ -133,15 +159,15 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     choice.addEventListener("change", () => { add.disabled = !choice.value; });
   }
   title.addEventListener("input", redraw);
-  dialog.append(
+  dialog.append(...[
     creating && h("h2", { text: configuredCardTitle(block.type) }),
-    field(t.editor.label, title),
     ...fields,
+    field(t.editor.label, title),
     creating && !mobile && availableWidths.length > 1 && field(t.editor.columns, width),
     cardPreview,
     h("div", { class: mobile ? "dashboard-card-setup__actions" : "row" }, [buttonSave,
       back && button(caption.back, back, "button--ghost")]),
-  );
+  ].filter(Boolean));
   redraw();
   return dialog;
 }

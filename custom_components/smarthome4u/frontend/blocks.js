@@ -10,14 +10,15 @@
  */
 
 import { api } from "./api.js";
-import { cardSetup, CONFIGURABLE_CARDS, configuredCardTitle } from "./card-setup.js";
+import { devicePicker } from "./picker.js";
+import { cardSetup, entityChoices, CONFIGURABLE_CARDS, configuredCardTitle } from "./card-setup.js";
 import { COLORS, ICONS } from "./appearance.js";
 import { describeState, t } from "./i18n.js";
-import { card, openControls, watch } from "./controls.js";
+import { card, openControls, watch, gestureFields, bindTileActions } from "./controls.js";
 import { povolitPretahovani, ATRIBUT_KLICE } from "./dnd.js";
 import { moveDashboardEntity, visibleRoomRefs } from "./dashboard-transfer.js";
-import { knihovnaBloku, mrizkaZarizeni } from "./favorites.js";
-import { icon } from "./icons.js";
+import { knihovnaBloku, mrizkaZarizeni, remainingWidth, resizeNested } from "./favorites.js";
+import { icon, iconFor } from "./icons.js";
 import { openRoomDetail } from "./view-rooms.js";
 import { VOLBY as MOTIVY, nastavitMotiv, zvolenyMotiv } from "./theme.js";
 import {
@@ -62,9 +63,9 @@ export const BLOKY = {
   headline: { glyf: "home", fields: [...EDIT_COMMON, "subtitle"], render: (ctx, blok) => nadpisPlochy(ctx, blok) },
   entity: { glyf: "devices", fields: [...EDIT_COMMON, "entityRef"],
     render: (ctx, blok) => jednaEntita(ctx, blok) },
-  clock: { glyf: "home", fields: EDIT_COMMON, render: (ctx) => hodiny(ctx) },
-  status: { glyf: "lighting", fields: EDIT_COMMON, render: (ctx) => stavDomu(ctx) },
-  metric: { glyf: "lighting", fields: [...EDIT_COMMON, "metric"], render: (ctx, blok) => metrika(ctx, blok) },
+  clock: { glyf: "clock", fields: EDIT_COMMON, render: (ctx) => hodiny(ctx) },
+  status: { glyf: "home", fields: EDIT_COMMON, render: (ctx) => stavDomu(ctx) },
+  metric: { glyf: "sensor", fields: [...EDIT_COMMON, "metric"], render: (ctx, blok) => metrika(ctx, blok) },
   alerts: { glyf: "security", fields: EDIT_COMMON, render: (ctx, blok, ulozit) => upozorneni(ctx, blok, ulozit) },
   open: { glyf: "window", fields: EDIT_COMMON, render: (ctx, blok, ulozit) => otevrene(ctx, blok, ulozit) },
   playing: { glyf: "media", fields: [...EDIT_COMMON, "mediaRef"],
@@ -73,19 +74,19 @@ export const BLOKY = {
   scenes: { glyf: "scenes", fields: EDIT_COMMON, render: (ctx, blok, ulozit) => sceny(ctx, blok, ulozit) },
   irrigation: { glyf: "water", fields: EDIT_COMMON, render: (ctx, blok) => zalivka(ctx, blok) },
   rooms: { glyf: "rooms", fields: EDIT_COMMON, render: (ctx) => mistnosti(ctx) },
-  auto_rooms: { glyf: "rooms", fields: [...EDIT_COMMON, "roomView"],
+  auto_rooms: { glyf: "automations", fields: [...EDIT_COMMON, "roomView"],
     render: (ctx, blok, ulozit, selectRoom) =>
       automatickeMistnosti(ctx, blok, ulozit, selectRoom) },
-  floorplan: { glyf: "home", fields: EDIT_COMMON,
+  floorplan: { glyf: "plan", fields: EDIT_COMMON,
     render: (ctx, blok) => vlozenyPlanek(ctx, blok) },
-  actions: { glyf: "home", fields: EDIT_COMMON, render: (ctx) => rychleAkce(ctx) },
+  actions: { glyf: "power", fields: EDIT_COMMON, render: (ctx) => rychleAkce(ctx) },
   entities: {
-    glyf: "devices",
+    glyf: "group",
     fields: EDIT_COMMON,
     render: (ctx, blok, ulozit) => zarizeni(ctx, blok, ulozit),
   },
   room: {
-    glyf: "rooms",
+    glyf: "door",
     fields: EDIT_COMMON,
     render: (ctx, blok, ulozit) => zarizeni(ctx, blok, ulozit),
   },
@@ -231,6 +232,7 @@ export function vykreslitPlochu(root, ctx) {
   releaseStageLayout = undefined;
   if (!ctx.editing) {
     editorDevice = null;
+    cardSection = "content";
     selectedBlock = null;
     editorTab = window.innerWidth < 700 ? "list" : "card";
     expandedRoomDevices = null;
@@ -252,9 +254,8 @@ export function vykreslitPlochu(root, ctx) {
     : window.innerWidth >= 1450 ? "positionDesktop" : "position";
   const hasFreeLayout = bloky.length && bloky.every((block) =>
     block[screenKey] || (screenKey === "positionDesktop" && block.position));
-  if (ctx.editing || hasFreeLayout
-      || (screenKey === "positionPhone" && bloky.some(
-        (block) => block.type !== "status" && block.phoneSize === "compact"))) {
+  // Use the same stacked layout before and after Done, even on legacy boards.
+  if (ctx.editing || hasFreeLayout || screenKey === "positionPhone") {
     vykreslitVolnouPlochu(root, ctx, bloky, sloupce);
     return;
   }
@@ -335,6 +336,7 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
     editorDevice = narrow ? "phone" : window.innerWidth >= 1450 ? "desktop" : "tablet";
     if (narrow) editorTab = "list";
   }
+  if (ctx.editing && !narrow && editorTab === "list") editorTab = "card";
   const device = mobileEditor ? "phone" : ctx.editing ? editorDevice : narrow ? "phone"
     : window.innerWidth >= 1450 ? "desktop" : "tablet";
   const positionKey = device === "phone" ? "positionPhone"
@@ -352,7 +354,10 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
   const phoneToolbar = mobileEditor ? h("nav", { class: "dashboard-editor__mobile-tools",
     "aria-label": t.editor.title }) : null;
   if (phoneToolbar) workspace.append(phoneToolbar);
-  if (panel) workspace.append(panel);
+  if (panel) {
+    panel.dataset.preset = preset;
+    workspace.append(panel);
+  }
   workspace.append(stage);
   const save = (next, reorder = false) => {
     if (reorder) {
@@ -369,9 +374,21 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
       positions.set(block.id, { x: 0, y: bottom + 20,
         w: block[positionKey]?.w || (mobileEditor ? 1000 : 400), h: block[positionKey]?.h || 220 });
     }
+    // Další rychlá úprava vychází z poslední odeslané verze i před odpovědí HA.
+    if (next !== blocks && next.length === blocks.length
+        && next.every((block, i) => block.id === blocks[i].id)) {
+      const roomEdit = next.some((block, i) => block.type === "auto_rooms"
+        && block.roomLayouts !== blocks[i].roomLayouts);
+      blocks.splice(0, blocks.length, ...next);
+      // Změna uvnitř pokoje nesmí převést starší plochu na volné plátno.
+      if (roomEdit && !reorder) return ulozitSestavu(ctx, { columns, blocks: next });
+    }
     return ulozitSestavu(ctx, { columns, blocks: next.map((block) => {
       const { x, y, w, h, fixed } = positions.get(block.id);
-      return { ...block, [positionKey]: { x, y, w, h, ...(fixed ? { fixed } : {}) } };
+      // API nepřijme výšku přes 2000 ani souřadnici nad 10000.
+      // Dlouhé automatické karty se při vykreslení roztáhnou podle obsahu.
+      return { ...block, [positionKey]: { x, y: Math.min(y, 10000), w,
+        h: Math.min(2000, Math.max(FREE_MIN_HEIGHT, h)), ...(fixed ? { fixed } : {}) } };
     }) });
   };
   const editorCtx = ctx.editing ? { ...ctx,
@@ -385,29 +402,47 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
     selectedBlock = { preset, id, roomId };
     editorTab = tab;
     for (const [key, element] of elements) {
-      element.classList.toggle("blok--vybrany", key === id);
+      element.classList.toggle("blok--vybrany", key === id && !roomId);
+      for (const room of element.querySelectorAll(".auto-rooms__room")) {
+        room.classList.toggle("auto-rooms__room--selected",
+          key === id && room.getAttribute(ATRIBUT_KLICE) === roomId);
+      }
     }
     if (mobileEditor) {
       stage.hidden = tab !== "list";
       panel.hidden = tab === "list";
-      for (const control of phoneToolbar.children) {
+      for (const control of phoneToolbar.querySelectorAll("[data-tab]")) {
         control.setAttribute("aria-pressed", String(control.dataset.tab === tab));
       }
-      if (scroll) phoneToolbar.scrollIntoView?.({ block: "start" });
-    } else if (scroll) {
-      panel?.scrollIntoView?.({ block: "nearest" });
     }
-    if (panel && tab !== "list") panel.replaceChildren(renderStudioPanel(
-      ctx, blocks, columns, id, roomId, editorTab, save, elements, positions, select, mobileEditor));
+    if (panel && tab !== "list") {
+      const selection = JSON.stringify([id, roomId, tab, cardSection]);
+      if (panel.dataset.selection !== selection) panel.scrollTop = 0;
+      panel.dataset.selection = selection;
+      panel.replaceChildren(renderStudioPanel(
+        ctx, blocks, columns, id, roomId, editorTab, save, elements, positions, select, mobileEditor));
+    }
+    if (scroll && mobileEditor) phoneToolbar.scrollIntoView?.({ block: "start" });
+    if (panel && scroll && !mobileEditor) {
+      panel.scrollTop = 0;
+      // Postranní panel je připnutý. Rolujeme jen u úzké varianty nad plátnem.
+      if (window.getComputedStyle?.(panel).position !== "sticky") {
+        panel.scrollIntoView?.({ block: "nearest" });
+      }
+    }
   };
   if (phoneToolbar) {
-    for (const [tab, label] of [["list", t.editor.cardsOnBoard], ["add", t.editor.addCard]]) {
+    for (const [tab, label] of [["list", t.editor.cardsOnBoard], ["add", t.editor.addCard], ["views", t.editor.viewsTab]]) {
       const control = button(label, () => select(selectedBlock?.id || null, null, tab, true),
         tab === "add" ? "dashboard-editor__primary-add" : "button--ghost");
       if (tab === "add") control.prepend(h("span", { "aria-hidden": "true", text: "+" }));
       control.dataset.tab = tab;
       phoneToolbar.append(control);
     }
+    const finish = button(t.editor.finishMobile, () => ctx.stopEditing(), "button--ghost");
+    finish.setAttribute("aria-label", t.editor.finishMobile);
+    finish.replaceChildren(icon("check"));
+    phoneToolbar.append(finish);
   }
   const orderedBlocks = stacked && blocks.every((block) => block.positionPhone)
     ? [...blocks].sort((a, b) => a.positionPhone.y - b.positionPhone.y || a.positionPhone.x - b.positionPhone.x)
@@ -415,8 +450,8 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
   for (const [index, block] of orderedBlocks.entries()) {
     const content = jedenBlok(editorCtx, block, blocks, columns, save,
       () => select(block.id),
-      (roomId, showDevices = false) => {
-        cardSection = "content";
+      (roomId, showDevices = false, size = false) => {
+        cardSection = size ? "size" : "content";
         if (showDevices) expandedRoomDevices = `${preset}/${block.id}/${roomId}`;
         select(block.id, roomId, "card", true);
       },
@@ -426,7 +461,10 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
     element.classList.add("dashboard-stage__card");
     const isStatus = block.type === "status";
     if (isStatus) element.classList.add("dashboard-stage__card--status");
-    const label = block.title || configuredCardTitle(block.type) || t.blocks[block.type];
+    const label = block.title
+      || (block.type === "entity" && block.entityRef && ctx.entityByRef(block.entityRef)?.name)
+      || (block.type === "metric" && t.metrics[block.metric])
+      || configuredCardTitle(block.type);
     const compact = !mobileEditor && kompaktniKarta(ctx, block, label);
     if (compact) {
       element.append(compact);
@@ -443,8 +481,12 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
       element.classList.add(compact ? "dashboard-stage__card--controls" : "dashboard-stage__card--compact");
     }
     if (ctx.editing) {
-      const edit = button(t.editor.editCard(label), () => select(block.id, null, "card", true),
+      const edit = button(t.editor.editCard(label), () => {
+        cardSection = "content";
+        select(block.id, null, "card", true);
+      },
         "button--ghost");
+      if (mobileEditor) edit.prepend(icon("edit"));
       const toolbar = h("div", { class: "dashboard-stage__card-tools" }, edit);
       element.prepend(toolbar);
       if (mobileEditor) {
@@ -471,7 +513,7 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
         frame.append(body);
       }
       element.addEventListener("pointerdown", (event) => {
-        if (event.target.closest("button, input, select, textarea, [data-resize]")) return;
+        if (event.target.closest("button, input, select, textarea, [data-resize], .auto-rooms__room")) return;
         moveFreeCard(event, block.id, element, stage, positions, () => select(block.id),
           () => save(blocks), syncSize);
       });
@@ -762,7 +804,7 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
   const root = h("div", { class: "dashboard-studio" });
   const selected = blocks.find((item) => item.id === id);
   const tabs = mobileEditor
-    ? [["card", t.editor.properties], ["views", t.editor.viewsTab], ["theme", t.settings.theme]]
+    ? [["card", t.editor.properties], ["theme", t.settings.theme]]
     : [["add", t.editor.addTab], ["card", t.editor.properties], ["layout", t.editor.layoutTab],
       ["views", t.editor.viewsTab], ["theme", t.settings.theme]];
   if (!mobileEditor || tab !== "add") root.append(h("nav", { class: "dashboard-studio__tabs" }, tabs.map(([key, label]) =>
@@ -772,7 +814,7 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
   const content = h("div", { class: "dashboard-studio__content" });
   root.append(content);
   if (tab === "card") {
-    if (mobileEditor && selected?.type === "auto_rooms") {
+    if (selected?.type === "auto_rooms" && ctx.model.rooms?.length) {
       const selectRoom = selectInput([{ value: "", label: t.editor.properties },
         ...(ctx.model.rooms || []).filter((room) => room.entities?.length).map((room) => ({
           value: String(room.id || "unassigned"), label: room.name || t.rooms.unassigned,
@@ -785,18 +827,23 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
       ["actions", t.editor.actionsTab], ["size", t.editor.sizeTab],
     ].map(([key, label]) => h("button", {
       class: "dashboard-studio__section" + (cardSection === key ? " dashboard-studio__section--active" : ""),
-      type: "button", text: label, onclick: () => {
+      type: "button", text: label,
+      onclick: () => {
         cardSection = key;
         select(id, roomId, "card");
       },
     }))));
     const block = selected;
     if (cardSection !== "size" || roomId) content.append(renderBlockPanel(ctx, blocks, columns,
-      block, save, elements.get(id), roomId, cardSection));
+      block, save, elements.get(id), roomId, cardSection, () => {
+        cardSection = "size";
+        select(id, roomId, "card");
+      }));
     if (mobileEditor && cardSection === "content" && ["entities", "room"].includes(block?.type)) {
       content.append(zarizeni(ctx, block, (next) => save(
         blocks.map((item) => item.id === block.id ? next : item))));
     }
+    if (roomId && block?.type === "auto_rooms" && cardSection === "size") return root;
     if (cardSection === "size" && block && (mobileEditor || editorDevice === "phone")) {
       if (block.type === "status") {
         content.append(h("p", { class: "muted", text: t.editor.statusPhoneSize }));
@@ -902,9 +949,11 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
         }
         const heading = content.querySelector("h2");
         heading.tabIndex = -1;
-        heading.focus();
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView?.({ block: "nearest" });
       };
       const renderType = (type) => h("button", { class: "dashboard-studio__type",
+        dataset: { type },
         type: "button", onclick: () => choose(type) },
       [icon(BLOKY[type].glyf), h("span", { class: "dashboard-studio__type-copy" }, [
         h("strong", { text: configuredCardTitle(type) }),
@@ -947,6 +996,7 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
     for (const board of ctx.model.dashboards || []) {
       content.append(button(board.name, async () => {
         await api.setPreset(board.id);
+        if (mobileEditor) editorTab = "list";
         await ctx.refresh();
       }, "button--ghost dashboard-studio__add"));
     }
@@ -1128,7 +1178,7 @@ function jedenBlok(ctx, blok, bloky, sloupce, ulozit, onSelect, onSelectRoom, se
 }
 
 function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
-                          section = "all") {
+                          section = "all", openSize) {
   const panel = h("div", { class: "dashboard-editor__fields" });
   panel.append(h("h2", { text: roomId ? t.editor.roomProperties : t.editor.properties }));
   if (!block) {
@@ -1144,16 +1194,18 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
         save(blocks.map((item) => item.id === block.id ? { ...block,
           roomLayouts: { ...block.roomLayouts, [roomId]: layout } } : item));
       };
+      if (section === "size") {
+        const target = [...(preview?.querySelectorAll(".auto-rooms__room") || [])]
+          .find(node => node.getAttribute(ATRIBUT_KLICE) === roomId);
+        panel.replaceChildren(roomSizeForm(block, room, layout, updateRoom, target));
+        return panel;
+      }
       const name = textInput(layout.title || "", room.name || t.rooms.unassigned);
       name.maxLength = 60;
       name.addEventListener("change", () => updateRoom({ title: name.value.trim() }));
       panel.append(field(t.editor.label, name));
-      const width = selectInput([
-        { value: "1", label: t.editor.width(1, 2) },
-        { value: "2", label: t.editor.width(2, 2) },
-      ], String(layout.cols || 1));
-      width.addEventListener("change", () => updateRoom({ cols: Number(width.value) }));
-      panel.append(field(t.editor.columns, width));
+      if (openSize) panel.append(button(t.editor.roomSize(layout.title || room.name || t.rooms.unassigned),
+        openSize, "button--ghost"));
       const font = h("input", { type: "range", min: 12, max: 48, step: 1,
         value: layout.fontSize || 20 });
       const value = h("output", { text: `${layout.fontSize || 20} px` });
@@ -1242,11 +1294,12 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
       value, label: t.metrics[value],
     })), block.metric || "lightsOn", "metric", t.editor.metricSource),
     entityRef: () => {
-      const entities = [...ctx.allEntities(), ...(ctx.model.scenes || [])];
-      const choices = [{ value: "", label: t.editor.chooseEntity },
-        ...entities.map((entity) => ({ value: ctx.entityRef(entity),
-          label: `${entity.name} · ${entity.id}` }))];
-      return select(choices, block.entityRef || "", "entityRef", t.editor.entitySource);
+      const active = block.entityRef && ctx.entityByRef(block.entityRef);
+      return h("div", { class: "device-source" }, [
+        h("strong", { text: active?.name || t.editor.chooseEntity }),
+        devicePicker(ctx, { entities: entityChoices(ctx, "entity"), filtr: () => true,
+          vybrane: block.entityRef, onVyber: entityRef => update({ entityRef }) }),
+      ]);
     },
     mediaRef: () => {
       const players = ctx.allEntities().filter((entity) =>
@@ -1276,11 +1329,9 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
   }
   if (section === "actions") {
     if (block.type === "entity") {
-      panel.append(select([
-        { value: "default", label: t.editor.actionDefault },
-        { value: "details", label: t.editor.actionDetails },
-        { value: "none", label: t.editor.actionNone },
-      ], block.tapAction || "default", "tapAction", t.editor.singleTap));
+      const entity = block.entityRef && ctx.entityByRef(block.entityRef);
+      if (entity) panel.append(gestureFields(entity, draft, update).fields);
+      else panel.append(h("p", { class: "muted", text: t.editor.chooseEntity }));
     } else if (block.type === "playing") {
       panel.append(select([
         { value: "details", label: t.editor.actionDetails },
@@ -1439,7 +1490,14 @@ function nabidnoutBloky(ctx, bloky, ulozit) {
           type: "button",
           onclick: () => {
             closeDialog();
-            ulozit([...bloky, novyBlok(typ)]);
+            const block = novyBlok(typ);
+            if (!CONFIGURABLE_CARDS.has(typ)) return ulozit([...bloky, block]);
+            dialog(t.editor.addCard, cardSetup(ctx, block, {
+              creating: true, columns: ctx.model.board?.columns || 4,
+              back: () => { closeDialog(); nabidnoutBloky(ctx, bloky, ulozit); },
+              commit: draft => { closeDialog(); return ulozit([...bloky, draft]); },
+              preview: typ === "irrigation" ? draft => zalivka(ctx, draft, false) : null,
+            }));
           },
         },
         [
@@ -1468,21 +1526,16 @@ function novyBlok(typ) {
   }
   if (typ === "metric") {
     blok.metric = "lightsOn";
-    blok.title = t.metrics.lightsOn;
   }
   return blok;
 }
 
-function akceEntity(block) {
-  return block.tapAction === "details" ? openControls
-    : block.tapAction === "none" ? () => {} : undefined;
-}
-
 function jednaEntita(ctx, block) {
-  const entity = ctx.entityByRef(block.entityRef);
+  const entity = block.entityRef && ctx.entityByRef(block.entityRef);
   if (!entity) return ramec(block.title || t.blocks.entity, "devices",
     emptyState(block.entityRef ? t.favorites.unavailableInBlock : t.editor.chooseEntity));
-  const tile = card(entity, { size: "xl", editing: ctx.editing, onClick: akceEntity(block) });
+  const tile = card(entity, { size: "xl", editing: ctx.editing, gestures: block,
+    appearance: { icon: block.icon, color: block.color } });
   if (ctx.editing) for (const control of tile.querySelectorAll("button, input, select")) {
     control.disabled = true;
   }
@@ -1492,30 +1545,38 @@ function jednaEntita(ctx, block) {
 
 function kompaktniKarta(ctx, block, label) {
   if (block.type !== "entity") return null;
-  const entity = ctx.entityByRef(block.entityRef);
+  const entity = block.entityRef && ctx.entityByRef(block.entityRef);
   if (!entity) return null;
 
   let current = entity;
   const detail = h("button", { class: "button button--ghost dashboard-compact__narrow",
     type: "button", title: label, disabled: ctx.editing,
     "aria-label": `${label} · ${t.control.deviceControls}`,
-    onclick: () => openControls(current) }, icon(block.icon || "devices"));
+  }, block.icon ? icon(block.icon) : iconFor(entity));
+  if (!ctx.editing) bindTileActions(detail, () => current, block);
   if (!ctx.editing) watch(entity.id, (next) => { current = next; });
-  const tile = card(entity, { size: "s", editing: ctx.editing, onClick: akceEntity(block),
+  const tile = card(entity, { size: "s", editing: ctx.editing, gestures: block,
     detailLabel: t.control.deviceControls,
     appearance: { label, icon: block.icon, color: block.color } });
   return h("div", { class: "dashboard-stage__compact dashboard-compact--entity" },
     [h("div", { class: "dashboard-compact__tile" }, tile), detail]);
 }
 
+export async function finishDashboardWrites() {
+  await saveQueue;
+}
+
 async function ulozitSestavu(ctx, sestava) {
   const revision = ++saveRevision;
+  const selection = selectedBlock;
+  const tab = editorTab;
   const preset = ctx.model.preset || "overview";
   const task = saveQueue.catch(() => {}).then(async () => {
     await api.saveDashboard(preset, sestava.columns, sestava.blocks);
     if (revision === saveRevision) {
       toast(t.notice.saved);
-      await ctx.refresh();
+      await ctx.refresh({ stillCurrent: () => revision === saveRevision
+        && selectedBlock === selection && editorTab === tab });
     }
   }).catch((error) => toast(error.message, true));
   saveQueue = task;
@@ -1858,6 +1919,36 @@ function mistnosti(ctx) {
   );
 }
 
+const roomWidth = layout => layout.widthPct ?? (layout.cols === 2 ? 100 : 50);
+
+function applyRoomSize(node, layout) {
+  node.style.setProperty("--room-width", String(roomWidth(layout) / 100));
+  node.style.height = layout.heightPx ? layout.heightPx + "px" : "";
+  node.classList.toggle("auto-rooms__room--fixed", Boolean(layout.heightPx));
+}
+
+function roomSizeForm(block, room, layout, update, target) {
+  const grid = !block.roomView || block.roomView === "grid";
+  const width = h("input", { class: "input", type: "number", min: 25, max: 100,
+    step: 1, required: true, value: roomWidth(layout), "data-room-width": "" });
+  const height = h("input", { class: "input", type: "number", min: 180, max: 2000,
+    step: 1, placeholder: t.editor.roomAuto, value: layout.heightPx || "", "data-room-height": "" });
+  return h("form", { class: "dashboard-studio__dimensions", onsubmit: event => {
+    event.preventDefault();
+    update({ ...(grid ? { widthPct: Math.min(width.valueAsNumber, remainingWidth(target)) } : {}),
+      heightPx: height.value === "" ? null : height.valueAsNumber });
+  } }, [
+    h("h2", { text: t.editor.roomSize(layout.title || room.name || t.rooms.unassigned) }),
+    grid && field(t.editor.roomWidth, width),
+    (!grid || window.innerWidth <= 700) && h("p", { class: "muted",
+      text: grid ? t.editor.roomNarrow : t.editor.roomWidthMode }),
+    field(t.editor.positionH, height),
+    h("small", { class: "muted", text: t.editor.roomSizeHint }),
+    h("button", { class: "button", type: "submit", text: t.editor.applySize }),
+    button(t.editor.roomReset, () => update({ widthPct: null, heightPx: null, cols: 1 }), "button--ghost"),
+  ]);
+}
+
 function automatickeMistnosti(ctx, blok, ulozit, selectRoom) {
   const rooms = ctx.model.rooms || [];
   if (!rooms.length) return ramec(blok.title || t.blocks.auto_rooms,
@@ -1917,7 +2008,6 @@ function automatickeMistnosti(ctx, blok, ulozit, selectRoom) {
       paintRoom();
     });
     const roomView = h("section", { class: "panel auto-rooms__room"
-      + (saved.cols === 2 ? " auto-rooms__room--wide" : "")
       + (saved.fontSize ? " auto-rooms__room--text-custom" : ""),
       onclick: (event) => {
         if (ctx.editing && !event.target.closest("button, input, select, textarea")) {
@@ -1934,7 +2024,7 @@ function automatickeMistnosti(ctx, blok, ulozit, selectRoom) {
         ]),
         !ctx.editing && off,
         ctx.editing && h("button", { class: "button button--ghost", type: "button",
-          text: t.editor.roomProperties, onclick: () => selectRoom?.(key) }),
+          onclick: () => selectRoom?.(key) }, [icon("edit"), t.editor.roomProperties]),
         ctx.editing && h("button", { class: "dnd__uchyt", type: "button",
           "data-dnd-handle": "", "aria-label": `${t.editor.drag}: ${room.name}`,
           text: "⠿" }),
@@ -1943,6 +2033,22 @@ function automatickeMistnosti(ctx, blok, ulozit, selectRoom) {
       more,
     ]);
     roomView.setAttribute(ATRIBUT_KLICE, key);
+    const body = h("div", { class: "room-body" }, [...roomView.children]);
+    roomView.append(body);
+    applyRoomSize(roomView, saved);
+    if (ctx.editing) {
+      const resize = h("button", { class: "room-grip", type: "button", text: "↘",
+        title: t.editor.roomResize(saved.title || room.name || t.rooms.unassigned),
+        "aria-label": t.editor.roomResize(saved.title || room.name || t.rooms.unassigned),
+        onclick: () => selectRoom?.(key, false, true),
+        onpointerdown: event => resizeNested(event, roomView, saved,
+          mode === "grid" && window.innerWidth > 700 && grid.clientWidth >= 520, patch => {
+            selectRoom?.(key, false, true);
+            ulozit({ ...blok, roomLayouts: { ...layouts, [key]: { ...saved, ...patch } } });
+          }, applyRoomSize),
+      });
+      roomView.append(resize);
+    }
     if (saved.fontSize) roomView.style.setProperty("--block-font-size", `${saved.fontSize}px`);
     return roomView;
   }));
@@ -1986,7 +2092,11 @@ function automatickeMistnosti(ctx, blok, ulozit, selectRoom) {
     content = h("div", { class: `auto-rooms__shell auto-rooms__shell--${mode}` },
       [navigation, grid]);
   }
-  return ramec(blok.title || t.blocks.auto_rooms, "rooms", content);
+  const section = ramec(blok.title || t.blocks.auto_rooms, "rooms", content);
+  if ((!blok.title || blok.title === t.blocks.auto_rooms) && !blok.icon) {
+    section.querySelector(".panel__head").classList.add("auto-rooms__default-title");
+  }
+  return section;
 }
 
 function vlozenyPlanek(ctx, blok) {

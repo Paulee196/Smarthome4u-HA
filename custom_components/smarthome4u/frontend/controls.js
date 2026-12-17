@@ -6,12 +6,14 @@
 
 import { api } from "./api.js";
 import { t, describeState } from "./i18n.js";
-import { icon, iconFor } from "./icons.js";
+import { deviceAccent, icon, iconFor } from "./icons.js";
 import {
   h,
   button,
+  closeDialog,
   dialog,
   field,
+  moreInfo,
   numberInput,
   selectInput,
   slider,
@@ -110,6 +112,111 @@ async function send(entity, action, value) {
 /* Dlaždice                                                            */
 /* ------------------------------------------------------------------ */
 
+const gestures = [
+  ["tapAction", "single"], ["doubleTapAction", "double"], ["holdAction", "hold"],
+];
+
+function tileActions(entity, settings, customTap = false) {
+  const kind = entity?.capability?.kind;
+  const primary = customTap || PRIMARY[kind] || hasExtraControls(entity || {});
+  const direct = ["light", "switch", "fan", "automation"].includes(kind);
+  const choices = [
+    ...(primary ? ["default"] : []), "more-info", "details",
+    ...(direct ? ["toggle", "turn_on", "turn_off"] : []), "none",
+  ];
+  const defaults = { tapAction: primary ? "default" : "more-info",
+    doubleTapAction: "details", holdAction: "more-info" };
+  const actions = {};
+  for (const [key] of gestures) {
+    const value = settings[key] ?? defaults[key];
+    actions[key] = choices.includes(value) ? value : value === "default" ? defaults[key] : "none";
+  }
+  return { actions, choices };
+}
+
+export function gestureFields(entity, settings, change) {
+  const { actions, choices } = tileActions(entity, settings);
+  const labels = { ...t.floorplan.actionModes, default: t.editor.gestureDefault,
+    "more-info": t.editor.moreInfo, details: t.editor.localDetail };
+  const fields = h("div", { class: "stack tile-gestures" }, h("h3", { text: t.editor.gestureTitle }));
+  const inputs = {};
+  for (const [key, name] of gestures) {
+    const input = selectInput(choices.map(value => ({ value, label: labels[value] })), actions[key]);
+    input.dataset.gesture = key;
+    inputs[key] = input;
+    if (change) input.addEventListener("change", () => change({ [key]: input.value }));
+    fields.append(field(t.floorplan.gestures[name], input));
+  }
+  return { fields, read: () => Object.fromEntries(gestures.map(([key]) => [key, inputs[key].value])) };
+}
+
+export function bindTileActions(hit, current, settings = {}, customTap) {
+  const { actions } = tileActions(current(), settings, Boolean(customTap));
+  let tap, hold, origin, suppress = false, second = false;
+  const run = key => {
+    const entity = current();
+    const action = actions[key];
+    if (hit.disabled || action === "none") return;
+    if (action === "more-info") return moreInfo(entity);
+    if (action === "details") return openControls(entity);
+    if (!entity.available) return;
+    if (action === "default") {
+      if (customTap) return customTap(entity);
+      const primary = PRIMARY[entity.capability?.kind];
+      return primary ? send(entity, ...primary(entity)) : openControls(entity);
+    }
+    send(entity, action);
+  };
+  const cancel = () => {
+    clearTimeout(hold);
+    origin = null;
+  };
+  hit.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.isPrimary === false) return;
+    cancel();
+    suppress = false;
+    second = Boolean(tap);
+    clearTimeout(tap);
+    tap = null;
+    origin = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    hold = setTimeout(() => {
+      if (!hit.isConnected || !origin) return;
+      clearTimeout(tap);
+      tap = null;
+      suppress = true;
+      run("holdAction");
+    }, 550);
+  });
+  hit.addEventListener("pointermove", e => {
+    if (origin && origin.id === e.pointerId &&
+        Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) {
+      suppress = true;
+      cancel();
+    }
+  });
+  hit.addEventListener("pointerup", cancel);
+  for (const name of ["pointercancel", "pointerleave"]) hit.addEventListener(name, () => {
+    if (origin) suppress = true;
+    cancel();
+  });
+  hit.addEventListener("contextmenu", e => {
+    e.preventDefault();
+  });
+  hit.addEventListener("click", e => {
+    if (!e.detail) return run("tapAction");
+    if (suppress) return;
+    if (second || tap) {
+      second = false;
+      clearTimeout(tap);
+      tap = null;
+      run("doubleTapAction");
+    } else tap = setTimeout(() => {
+      tap = null;
+      if (hit.isConnected) run("tapAction");
+    }, 300);
+  });
+}
+
 /** Kolik procent ukázat na proužku pod dlaždicí. Null = bez proužku. */
 function levelOf(entity) {
   const c = entity.capability || {};
@@ -140,7 +247,7 @@ export function card(entity, volby = {}) {
   const kind = entity.capability?.kind;
   const primary = PRIMARY[kind];
   const detail = hasExtraControls(entity);
-  const interactive = Boolean(primary) || detail || Boolean(volby.onClick);
+  const sensor = kind === "sensor" || kind === "binary_sensor";
   const velikost = VELIKOSTI_DLAZDIC.includes(volby.size) ? volby.size : "m";
   const appearance = volby.appearance || {};
   const editing = Boolean(volby.editing);
@@ -170,21 +277,9 @@ export function card(entity, volby = {}) {
 
   let current = entity;
 
-  const hit = h(
-    interactive ? "button" : "div",
-    {
-      class: "card__hit",
-      type: interactive ? "button" : null,
-      onclick: interactive
-        ? () => {
-            if (volby.onClick) { volby.onClick(current); return; }
-            if (primary) send(current, ...primary(current));
-            else openControls(current);
-          }
-        : null,
-    },
-    [nahled || glyph, name, state, mediaTitle],
-  );
+  const hit = h("button", { class: "card__hit", type: "button" },
+    [nahled || glyph, name, state, mediaTitle]);
+  if (!editing) bindTileActions(hit, () => current, volby.gestures || appearance, volby.onClick);
 
   const children = [hit, level];
 
@@ -205,6 +300,7 @@ export function card(entity, volby = {}) {
     );
   }
 
+  const accent = "accent-" + deviceAccent(entity);
   function trida(stav, stara) {
     // Velikost dlaždice si volí správce v režimu úprav. Stará velikost
     // (wide, tall, big) z rozvržení místností se drží vedle nové.
@@ -212,9 +308,9 @@ export function card(entity, volby = {}) {
       "card",
       "card--" + stav,
       "card--" + velikost,
-      "card--tone-" + color,
+      "card--tone-" + color, accent, kind === "sensor" ? "card--reading" : "",
       editing ? "card--edit" : "",
-      stara ? "card--" + stara : "",
+      stara && !volby.overrideSize ? "card--" + stara : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -243,7 +339,7 @@ export function card(entity, volby = {}) {
     level.hidden = pct === null;
 
     if (hit.tagName === "BUTTON") {
-      hit.disabled = !next.available;
+      hit.disabled = !sensor && !next.available;
       if (primary && !MOMENTARY_LABELS[kind]) hit.setAttribute("aria-pressed", String(next.state === "on"));
     }
 
@@ -283,7 +379,7 @@ export function row(entity, extras = []) {
       onclick: primary ? () => send(current, ...primary(current)) : null,
     },
     [
-      h("span", { class: "tile__glyph" }, iconFor(entity)),
+      h("span", { class: "tile__glyph accent-" + deviceAccent(entity) }, iconFor(entity)),
       h("span", { class: "tile__body" }, [name, state]),
     ],
   );
@@ -312,12 +408,17 @@ export function row(entity, extras = []) {
 export function openControls(entity) {
   const body = h("div", { class: "controls" });
   function render(current) {
-    body.replaceChildren(...buildControls(current));
+    body.replaceChildren(...(current.available ? buildControls(current)
+      : [h("p", { class: "controls__state", text: t.state.unavailable })]));
   }
 
   render(entity);
   const unwatch = watch(entity.id, render);
-  dialog(entity.name, body, paticka(entity), unwatch);
+  dialog(entity.name, body, h("div", { class: "stack" }, [
+    (entity.available || ["sensor", "binary_sensor"].includes(entity.capability?.kind)) &&
+      button(t.editor.moreInfo, () => moreInfo(entity), "button--ghost"),
+    paticka(entity),
+  ]), unwatch);
 }
 
 /** Hvězdička přidá zařízení na domovskou obrazovku. */
@@ -333,6 +434,7 @@ function paticka(entity) {
       async () => {
         try {
           await api.toggleFavorite(entity.id);
+          closeDialog();
           await stav.refresh?.();
         } catch (error) {
           toast(error.message, true);

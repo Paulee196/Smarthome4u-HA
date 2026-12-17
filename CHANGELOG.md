@@ -2,6 +2,50 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.20.6]
+
+- Klepnutí na senzor otevře informace v Home Assistantu. Dvojklepnutí
+  zobrazí detail smarthome4U a podržení otevře informace v HA.
+- U dlaždic zařízení v editoru lze nastavit každé gesto zvlášť.
+
+## [0.20.5]
+
+- Na telefonu lze otevřít editor i z režimu Jednoduše a přímo v něm
+  upravovat místnosti a zařízení. Horní lišta nabízí i výběr ploch.
+- Při vypnutém kiosku má mobilní záhlaví tlačítko pro menu Home Assistantu.
+  Po návratu do aplikace se nastavení kiosku znovu načte pro daný účet.
+
+## [0.20.4]
+
+- Kliknutí na zařízení při úpravách otevře jeho rozměry. Dlaždice má
+  tlačítko Velikost a úchyt vpravo dole. U dvojice v místnosti se při
+  rozšíření jedné dlaždice podle potřeby zúží druhá.
+
+## [0.20.3]
+
+- Šířka upravované místnosti se zastaví u pravého okraje řádku.
+- Tlačítkem ↔ lze změnit šířku i výšku zařízení tažením nebo zadáním rozměrů.
+
+## [0.20.2]
+
+- V automatických místnostech má každý pokoj vlastní šířku a výšku.
+  Velikost lze nastavit v panelu nebo tažením za roh. Výchozí výška
+  odpovídá obsahu místnosti.
+
+## [0.20.1]
+
+- Při úpravách zůstává stránka na místě i po automatickém uložení.
+  Připojení nové entity už nepřekreslí rozepsaný formulář.
+- Na počítači se vlastnosti vybrané karty zobrazují vedle plátna.
+  Před ukončením editor počká na dokončení ukládání.
+
+## [0.20.0]
+
+- Jednoduché ovládání na kartách Domů a Místnosti, hledání bez diakritiky,
+  živé stavy a samostatná tlačítka pro zapnutí a vypnutí.
+- Neupravený Přehled domácnosti začíná v jednoduchém zobrazení. Volba
+  zobrazení se ukládá pro účet a plochu v tomto prohlížeči.
+
 ## [0.19.25]
 
 - Stav domu zachovává tři řádky ve svislém rozložení. Při změně rozměrů

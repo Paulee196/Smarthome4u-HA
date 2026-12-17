@@ -51,6 +51,14 @@ class Smarthome4uPanel extends HTMLElement {
     this._unsubscribe = null;
     this._unsubscribeLayout = null;
     this._kioskRequest = 0;
+    this._refreshKiosk = () => {
+      if (this._ready && this.isConnected && !document.hidden) this._uplatnitKiosk();
+    };
+    this._changeKiosk = event => {
+      if (typeof event.detail?.kiosk !== "boolean") return this._refreshKiosk();
+      ++this._kioskRequest;
+      this._setKiosk(event.detail.kiosk);
+    };
   }
 
   set hass(hass) {
@@ -78,6 +86,11 @@ class Smarthome4uPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    ++this._kioskRequest;
+    document.removeEventListener("visibilitychange", this._refreshKiosk);
+    window.removeEventListener("pageshow", this._refreshKiosk);
+    window.removeEventListener("online", this._refreshKiosk);
+    window.removeEventListener("sh4u-kiosk-changed", this._changeKiosk);
     if (this._unsubscribe) {
       Promise.resolve(this._unsubscribe)
         .then((off) => typeof off === "function" && off())
@@ -101,7 +114,12 @@ class Smarthome4uPanel extends HTMLElement {
   }
 
   connectedCallback() {
+    document.addEventListener("visibilitychange", this._refreshKiosk);
+    window.addEventListener("pageshow", this._refreshKiosk);
+    window.addEventListener("online", this._refreshKiosk);
+    window.addEventListener("sh4u-kiosk-changed", this._changeKiosk);
     if (this._ready) {
+      this._refreshKiosk();
       this._startClock();
       this._startSubscription();
       this._naZmenu = () => this._zkontrolovat();
@@ -169,6 +187,7 @@ class Smarthome4uPanel extends HTMLElement {
       <div class="main">
         <header class="header">
           <div class="header__left">
+            <button type="button" class="header__ha-menu" aria-label="Menu Home Assistant" title="Home Assistant">☰</button>
             <h1 class="header__title" id="view-title">Domů</h1>
           </div>
           <div class="header__center">
@@ -190,6 +209,9 @@ class Smarthome4uPanel extends HTMLElement {
       </div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     `;
+    shell.querySelector(".header__ha-menu").addEventListener("click", () => {
+      this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+    });
     root.append(shell);
 
     this._shell = shell;
@@ -201,17 +223,6 @@ class Smarthome4uPanel extends HTMLElement {
     window.addEventListener(MOTIV_ZMENEN, () => this._uplatnitMotiv());
 
     this._uplatnitKiosk();
-    window.addEventListener("sh4u-kiosk-changed", (event) => {
-      if (typeof event.detail?.kiosk === "boolean") {
-        ++this._kioskRequest;
-        this._kiosk = event.detail.kiosk;
-        this.classList.toggle("sh4u-kiosk", this._kiosk);
-        this._shell?.classList.toggle("shell--kiosk", this._kiosk);
-        if (!this._kiosk) this._nouzoveSrovnani(false);
-      }
-      this._uplatnitKiosk();
-    });
-
     // Zásuvka Home Assistantu se dosouvá se zpožděním. Než se dosune,
     // nemá smysl kontrolovat, jestli panel sedí.
     for (const za of [100, 400, 1200]) {
@@ -275,13 +286,17 @@ class Smarthome4uPanel extends HTMLElement {
     try {
       const nastaveni = await api.kiosk();
       if (request !== this._kioskRequest) return;
-      this._kiosk = nastaveni.kiosk !== false;
+      this._setKiosk(nastaveni.kiosk === true);
     } catch {
-      // Při chybě ponecháme poslední potvrzené nastavení.
-      if (request !== this._kioskRequest) return;
-      if (this._kiosk === undefined) return;
+      if (request === this._kioskRequest && this._kiosk === undefined) this._setKiosk(false);
     }
+  }
 
+  _setKiosk(enabled) {
+    this._kiosk = enabled;
+    const toggle = this.shadowRoot?.getElementById("kiosk-switch");
+    if (toggle) toggle.checked = enabled;
+    window.dispatchEvent(new CustomEvent("sh4u-kiosk-sync", { detail: { kiosk: enabled } }));
     this.classList.toggle("sh4u-kiosk", this._kiosk);
     this._shell?.classList.toggle("shell--kiosk", this._kiosk);
     if (!this._kiosk) this._nouzoveSrovnani(false);
@@ -356,6 +371,10 @@ class Smarthome4uPanel extends HTMLElement {
       }
     }, "state_changed");
     this._unsubscribeLayout = connection.subscribeEvents((event) => {
+      if (event?.data?.preferences) {
+        if (event.data.user_id === this._hass?.user?.id) this._refreshKiosk();
+        return;
+      }
       window.dispatchEvent(new CustomEvent("sh4u-layout-changed", {
         detail: event?.data || {},
       }));

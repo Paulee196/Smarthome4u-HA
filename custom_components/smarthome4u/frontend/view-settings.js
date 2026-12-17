@@ -80,6 +80,7 @@ function karta(nadpis, glyf, obsah) {
 function prepinac(popis, hodnota, onChange, napoveda) {
   const vstup = h("input", { class: "switch", type: "checkbox" });
   vstup.checked = Boolean(hodnota);
+  if (popis === t.settings.kiosk) vstup.id = "kiosk-switch";
   vstup.addEventListener("change", async () => {
     if (await onChange(vstup.checked) === false) vstup.checked = !vstup.checked;
   });

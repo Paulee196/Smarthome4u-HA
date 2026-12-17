@@ -1,13 +1,14 @@
-/* Domů - plocha, kterou si správce skládá sám.
+/* Domů - jednoduchá obsluha a vlastní plocha.
  *
  * Záměrně tu NENÍ výpis všech zařízení. Nejčastější chyba v podobných
  * rozhraních je, že každá entita skončí jako karta a za měsíc je z toho
  * jedna nekonečná stránka, ve které se nedá nic najít.
  *
  * Plocha je mřížka bloků (blocks.js), nebo půdorys (view-floorplan.js).
- * Celý dům po místnostech je v navigaci vlevo - tady se nevypisuje.
+ * Jednoduchá obsluha ukazuje místnosti přímo na úvodní obrazovce.
  */
 
+import { renderEasy, isEasy } from "./easy.js";
 import { t } from "./i18n.js";
 import { api } from "./api.js";
 import { vykreslitPlochu } from "./blocks.js";
@@ -17,6 +18,17 @@ import { APP_VERSION } from "./version.js";
 export async function renderHome(root, ctx) {
   const preset = ctx.model.preset || "overview";
 
+  if (!ctx.editing && ctx.model.dashboards?.length) {
+    const simple = isEasy(ctx.model);
+    const modes = h("div", { class: "easy-modes", role: "group", "aria-label": t.easy.mode });
+    for (const [mode, label] of [[true, t.easy.simple], [false, t.easy.board]]) {
+      modes.append(h("button", { type: "button", text: label,
+        "aria-pressed": String(simple === mode),
+        onclick: () => { if (simple !== mode) ctx.setEasy(mode); } }));
+    }
+    root.append(modes);
+    if (simple) return renderEasy(root, ctx);
+  }
   if (!(ctx.model.dashboards || []).length) {
     root.append(h("section", { class: "panel stack" }, [
       h("h2", { text: t.dashboardManager.noDashboards }),

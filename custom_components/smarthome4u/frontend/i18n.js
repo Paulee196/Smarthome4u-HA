@@ -20,6 +20,19 @@ function vyjmenovat(jmena) {
 
 export const t = {
   appName: "Smarthome4u",
+  easy: {
+    simple: "Jednoduše", board: "Moje plocha", mode: "Zobrazení domova",
+    search: "Hledat místnost nebo zařízení", clear: "Vymazat hledání",
+    favorites: "Oblíbené", lights: "Světla", switches: "Vypínače a zásuvky",
+    climate: "Teplota", covers: "Žaluzie a rolety", media: "Přehrávače",
+    back: "Zpět", results: "Výsledky hledání", empty: "Nic jsme nenašli. Zkuste kratší název.",
+    noDevices: "Zatím tu nejsou žádná zařízení.", on: "Zapnout", off: "Vypnout",
+    lightOn: "Rozsvítit", lightOff: "Zhasnout", detail: "Detail",
+    hint: "Klepněte na název zařízení a přidejte si ho mezi oblíbené.",
+    allOff: "Zhasnuto", lit: n => "Svítí " + n, unavailable: n => "Nedostupné " + n,
+    alert: "Vyžaduje pozornost", unknown: "Stav není znám", working: "Čekám…",
+    count: n => n + " zařízení", shortScenes: "Scény",
+  },
   startup: {
     updateAvailable: "SmartHome4U byl aktualizován. Načtěte panel znovu.",
     reload: "Načíst novou verzi",
@@ -496,7 +509,7 @@ export const t = {
     kiosk: "Kiosk režim",
     kioskHint:
       "Schová postranní lištu a horní pruh Home Assistantu, když je otevřené " +
-      "Smarthome4u. Platí pro tento účet; vypnutím se lišty HA vrátí.",
+      "Smarthome4u. Platí pro tento účet. Po vypnutí otevřete nabídku HA na telefonu tlačítkem ☰.",
     bigControls: "Zvětšené ovládání",
     bigControlsHint:
       "Větší tlačítka a písmo. Hodí se pro starší uživatele a pro panel " +
@@ -749,6 +762,7 @@ export const t = {
   },
 
   cardSetup: {
+    changeDevice: "Změnit zařízení",
     favorites: "Oblíbená zařízení",
     quickScenes: "Rychlé scény",
     preview: "Náhled karty",
@@ -866,6 +880,18 @@ export const t = {
     automaticTilesHint: "Úpravou této dlaždice se blok změní na vlastní výběr zařízení.",
     blockHeight: "Výška bloku",
     roomProperties: "Upravit pokoj",
+    roomSize: name => "Velikost místnosti – " + name,
+    roomResize: name => "Změnit velikost – " + name,
+    dragSize: "Tažením změnit velikost",
+    pairHint: (min, max) => "Šířka " + min + "–" + max + " %. Při rozšíření se sousední dlaždice podle potřeby zúží.",
+    presetHint: "Změna velikosti vymaže ruční šířku a výšku. Vlastní rozměry můžeš zadat níže.",
+    tileHint: "Šířka se zastaví u pravého okraje. Prázdné pole ponechá automatickou velikost.",
+    roomWidth: "Šířka v mřížce (%)",
+    roomAuto: "Podle obsahu",
+    roomReset: "Výchozí velikost",
+    roomSizeHint: "Šířka se zastaví u pravého okraje. Prázdná výška se přizpůsobí obsahu. V nižší kartě můžete zařízení posouvat.",
+    roomNarrow: "Na úzké obrazovce má pokoj celou šířku. Zvolená šířka platí pro širší mřížku.",
+    roomWidthMode: "Šířku lze změnit v zobrazení Mřížka místností.",
     roomView: "Zobrazení místností",
     roomNavigation: "Přejít do místnosti",
     roomViews: {
@@ -896,10 +922,15 @@ export const t = {
     statusSizeHint: "Výška se přizpůsobí tak, aby zůstaly čitelné všechny stavy a tlačítko.",
     statusPhoneSize: "Stav domu na telefonu využívá šířku plochy. Výška odpovídá obsahu.",
     openFullCard: "Otevřít celou kartu",
+    finishMobile: "Dokončit úpravy",
     phoneCardSize: "Zobrazení na telefonu",
     phoneCardFull: "Celá karta",
     phoneCardCompact: "Kompaktní zobrazení",
     singleTap: "Jedno klepnutí",
+    gestureTitle: "Ovládání dlaždice",
+    moreInfo: "Více informací v Home Assistantu",
+    localDetail: "Detail ve smarthome4U",
+    gestureDefault: "Běžné ovládání zařízení",
     actionDefault: "Výchozí ovládání",
     actionDetails: "Otevřít detail",
     actionPlayPause: "Přehrát nebo pozastavit",

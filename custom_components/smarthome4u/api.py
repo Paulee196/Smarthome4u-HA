@@ -1151,6 +1151,9 @@ class SettingsView(Sh4uView):
             if not isinstance(kiosk, bool) or not isinstance(landing, bool):
                 raise ApiError("Neplatný požadavek.")
             await presentation.set_kiosk(kiosk, landing)
+            self.hass.bus.async_fire(DASHBOARD_EVENT, {
+                "user_id": request["hass_user"].id, "preferences": True,
+            })
 
         if "bigControls" in payload:
             hodnota = payload["bigControls"]
@@ -1318,7 +1321,7 @@ class KioskView(Sh4uView):
         settings = self.presentation(request)
         return web.json_response(
             {
-                "kiosk": settings.kiosk if settings else True,
+                "kiosk": settings.kiosk if settings else False,
                 "landing": settings.landing if settings else True,
             }
         )
@@ -1651,6 +1654,26 @@ IKONY_DLAZDIC = frozenset({
 })
 
 
+def tile_gestures(raw: dict) -> dict[str, str]:
+    """Only allow known actions on the tile's own entity."""
+    return {
+        key: raw[key] for key in ("tapAction", "doubleTapAction", "holdAction")
+        if raw.get(key) in ("default", "details", "more-info", "none",
+                            "toggle", "turn_on", "turn_off")
+    }
+
+
+def dashboard_tile_style(raw: Any) -> dict[str, str | int]:
+    style: dict[str, str | int] = {**tile_style(raw)}
+    if isinstance(raw, dict):
+        style.update(tile_gestures(raw))
+        for key, low, high in (("widthPct", 10, 100), ("heightPx", 46, 2000)):
+            value = raw.get(key)
+            if isinstance(value, int) and low <= value <= high:
+                style[key] = value
+    return style
+
+
 def tile_style(raw: Any) -> dict[str, str]:
     """Only presentation values from a small allowlist reach the browser."""
     if not isinstance(raw, dict):
@@ -1859,7 +1882,9 @@ class DashboardView(Sh4uView):
                 entity_id = refs.entity_id_for_ref(self.hass, ref) if ref else None
                 if entity_id and entity_id.startswith("media_player."):
                     novy["mediaRef"] = ref
-            if blok.get("tapAction") in ("default", "details", "none") or (
+            if typ == "entity":
+                novy.update(tile_gestures(blok))
+            elif blok.get("tapAction") in ("default", "details", "none") or (
                 typ == "playing" and blok.get("tapAction") == "play_pause"
             ):
                 novy["tapAction"] = blok["tapAction"]
@@ -1903,7 +1928,7 @@ class DashboardView(Sh4uView):
                     for key, raw in styles.items()
                     if isinstance(key, str)
                     and (ref := refs.normalize_ref(self.hass, key)) is not None
-                    and (clean := tile_style(raw))
+                    and (clean := dashboard_tile_style(raw))
                 }
 
             if typ == "auto_rooms" and isinstance(blok.get("roomLayouts"), dict):
@@ -1915,6 +1940,12 @@ class DashboardView(Sh4uView):
                     layout = {}
                     if isinstance(raw.get("title"), str):
                         layout["title"] = raw["title"].strip()[:60]
+                    for dimension, minimum, maximum in (
+                        ("widthPct", 25, 100), ("heightPx", 180, 2000),
+                    ):
+                        value = raw.get(dimension)
+                        if isinstance(value, int) and minimum <= value <= maximum:
+                            layout[dimension] = value
                     if raw.get("cols") in (1, 2):
                         layout["cols"] = raw["cols"]
                     if isinstance(raw.get("fontSize"), int) and 12 <= raw["fontSize"] <= 48:
@@ -1940,7 +1971,7 @@ class DashboardView(Sh4uView):
                             ref: clean for item, value in list(styles.items())[:MAX_V_BLOKU]
                             if isinstance(item, str)
                             and (ref := refs.normalize_ref(self.hass, item))
-                            and (clean := tile_style(value))
+                            and (clean := dashboard_tile_style(value))
                         }
                     room_layouts[room_id] = layout
                 novy["roomLayouts"] = room_layouts

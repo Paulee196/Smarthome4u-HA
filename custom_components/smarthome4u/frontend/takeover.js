@@ -104,7 +104,7 @@ async function nacistNastaveni() {
     const data = await odpoved.json();
     if (cislo !== pozadavekNastaveni) return;
     nastaveni = {
-      kiosk: data.kiosk !== false,
+      kiosk: data.kiosk === true,
       landing: data.landing !== false,
     };
   } catch {
@@ -155,8 +155,9 @@ function uplatnit() {
 
     // Zásuvka se objeví až po prvním vykreslení, proto se pokus opakuje,
     // dokud ji nenajdeme.
-    if (uplatneno === zapnout && (prvek || !zapnout)
-      && (zapnout || !host.getElementById(STYLE_ID))) return;
+    if (uplatneno === zapnout && (zapnout
+      ? prvek && host.getElementById(STYLE_ID) && prvek.shadowRoot?.getElementById(STYLE_ZASUVKA_ID)
+      : !host.getElementById(STYLE_ID) && !prvek?.shadowRoot?.getElementById(STYLE_ZASUVKA_ID))) return;
     uplatneno = prvek || !zapnout ? zapnout : null;
 
     if (zapnout) {
@@ -225,11 +226,17 @@ function sledovat() {
   if (host) pozorovatel.observe(host, { childList: true, subtree: true });
 
   // Změnu nastavení v aplikaci chceme poznat bez obnovení stránky.
+  window.addEventListener("sh4u-kiosk-sync", event => {
+    ++pozadavekNastaveni;
+    nastaveni.kiosk = event.detail.kiosk === true;
+    uplatnit();
+  });
   window.addEventListener("sh4u-kiosk-changed", async (event) => {
     if (typeof event.detail?.kiosk === "boolean") {
       ++pozadavekNastaveni;
       nastaveni.kiosk = event.detail.kiosk;
       uplatnit();
+      return;
     }
     await nacistNastaveni();
     uplatnit();
@@ -238,9 +245,10 @@ function sledovat() {
 
 async function start(pokus = 0) {
   if (skorapka()) {
+    sledovat();
     await nacistNastaveni();
     pristani();
-    sledovat();
+    uplatnit();
     return;
   }
   // Skořápka ještě není hotová. Zkusíme to chvíli, pak to vzdáme.

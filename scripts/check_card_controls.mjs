@@ -27,6 +27,20 @@ const entity = (kind, state = "on", capability = {}, attributes = {}) => ({
   state, capability: { kind, ...capability }, attributes,
 });
 const light = entity("light", "on", { dimmable: true }, { brightness: 128 });
+// A relay used as a light, two appliances and readings must be distinguishable without colour.
+const glyph = (e, appearance) => card(e, { editing: true, appearance })
+  .querySelector(".card__icon path").getAttribute("d");
+const relay = entity("switch", "off", { fromLight: true });
+assert.equal(glyph(relay), glyph(light));
+assert.notEqual(glyph({ ...relay, overridden: true }), glyph(light));
+const appliances = ["Pračka", "Sušička"].map(name => ({ ...entity("switch"), name }));
+const readings = ["voltage", "current", "power", "energy"].map(deviceClass =>
+  ({ ...entity("sensor", "12"), deviceClass }));
+const fixtures = [relay, ...appliances, ...readings];
+assert.equal(new Set(fixtures.map(e => glyph(e))).size, fixtures.length);
+assert.equal(glyph(entity("sensor", "231", {}, { unit_of_measurement: "V" })), glyph(readings[0]));
+assert.equal(glyph(readings[0], { icon: "light" }), glyph(light));
+assert.ok(card(relay, { editing: true, appearance: { color: "mint" } }).classList.contains("card--tone-mint"));
 const cover = entity("cover", "open", { open: true, close: true, stop: true, position: true },
   { current_position: 45 });
 const player = entity("media_player", "playing",

@@ -9,7 +9,7 @@
  */
 
 import { t } from "./i18n.js";
-import { iconFor } from "./icons.js";
+import { deviceAccent, iconFor } from "./icons.js";
 import { h, closeDialog, dialog, emptyState, textInput } from "./ui.js";
 
 /* Kolik položek se vykreslí najednou. Víc stejně nikdo neprojde očima
@@ -27,72 +27,82 @@ const MAX_VYSLEDKU = 60;
  * @param {(entityRef: string) => void} volby.onVyber
  */
 export function vybratZarizeni(ctx, volby) {
-  const { nadpis, vybrane, filtr, onVyber } = volby;
+  const picker = devicePicker(ctx, { ...volby, onVyber: ref => {
+    closeDialog();
+    volby.onVyber(ref);
+  } });
+  dialog(volby.nadpis || t.picker.title, picker);
+  picker.querySelector("input").focus();
+}
 
-  const vse = (volby.entities || ctx.allEntities())
+export function devicePicker(ctx, { entities, vybrane, filtr, onVyber }) {
+
+  const vse = (entities || ctx.allEntities())
     .filter(filtr || ((entity) => entity.capability?.kind !== "unsupported"));
 
   const mistnosti = new Map(
     (ctx.model.rooms || []).flatMap((room) =>
-      room.entities.map((entity) => [entity.id, room.name]),
+      (room.entities || []).map((entity) => [entity.id, room.name]),
     ),
   );
 
   const hledani = textInput("", t.picker.search);
   const seznam = h("div", { class: "stack" });
 
+  hledani.type = "search";
+  hledani.setAttribute("aria-label", t.studio.search);
+  const normalize = value => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const index = vse.map(e => normalize([e.name, e.id, mistnosti.get(e.id),
+    t.editor.kinds[e.capability?.kind]].join(" ")));
   function vykreslit(dotaz) {
-    const hledane = dotaz.trim().toLowerCase();
-
-    const nalezene = hledane
-      ? vse.filter((entity) => {
-          const mistnost = mistnosti.get(entity.id) || "";
-          return (
-            entity.name.toLowerCase().includes(hledane) ||
-            mistnost.toLowerCase().includes(hledane)
-          );
-        })
-      : vse;
-
+    const words = normalize(dotaz).trim().split(/\s+/);
+    const nalezene = vse.filter((_, i) => words.every(word => index[i].includes(word)));
     if (!nalezene.length) {
       seznam.replaceChildren(emptyState(t.picker.nothing));
       return;
     }
 
-    seznam.replaceChildren(
-      ...nalezene.slice(0, MAX_VYSLEDKU).map((entity) => polozka(entity)),
-    );
-
-    if (nalezene.length > MAX_VYSLEDKU) {
-      seznam.append(
-        h("p", {
-          class: "muted",
-          text: t.picker.more(nalezene.length - MAX_VYSLEDKU),
-        }),
-      );
+    seznam.replaceChildren();
+    let offset = 0;
+    function nextPage() {
+      const items = nalezene.slice(offset, offset + MAX_VYSLEDKU);
+      seznam.append(...items.map(polozka));
+      offset += items.length;
+      if (offset < nalezene.length) {
+        const more = h("button", { class: "button", type: "button",
+          text: t.dashboardManager.showMore(nalezene.length - offset), onclick: () => {
+            more.remove();
+            const first = offset;
+            nextPage();
+            seznam.children[first]?.focus();
+          } });
+        seznam.append(more);
+      }
     }
+    nextPage();
   }
 
   function polozka(entity) {
     const entityRef = entity.ref || entity.id;
     const mistnost = mistnosti.get(entity.id);
-    const typ = t.editor.kinds[entity.capability?.kind] || "";
+    const typ = entity.capability?.fromLight && !entity.overridden
+      ? t.editor.kinds.light : t.editor.kinds[entity.capability?.kind] || "";
     const popis = [typ, mistnost].filter(Boolean).join(" · ");
 
     return h(
       "button",
       {
+        title: entity.id,
         class: `tile tile--volba${
           entityRef === vybrane || entity.id === vybrane ? " tile--active" : ""
         }`,
         type: "button",
         onclick: () => {
-          closeDialog();
           onVyber(entityRef);
         },
       },
       [
-        h("span", { class: "tile__glyph" }, iconFor(entity)),
+        h("span", { class: "tile__glyph accent-" + deviceAccent(entity) }, iconFor(entity)),
         h("span", { class: "tile__body" }, [
           h("span", { class: "tile__name", text: entity.name }),
           h("span", { class: "tile__state", text: popis }),
@@ -104,13 +114,7 @@ export function vybratZarizeni(ctx, volby) {
   hledani.addEventListener("input", () => vykreslit(hledani.value));
   vykreslit("");
 
-  dialog(
-    nadpis || t.picker.title,
-    h("div", { class: "stack" }, [
-      hledani,
-      h("div", { class: "picker__seznam" }, seznam),
-    ]),
-  );
-
-  hledani.focus();
+  return h("div", { class: "stack device-picker" }, [
+    hledani, h("div", { class: "picker__seznam" }, seznam),
+  ]);
 }

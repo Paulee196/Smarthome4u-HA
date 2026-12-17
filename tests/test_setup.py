@@ -334,9 +334,12 @@ async def test_upravy_automatickych_mistnosti_se_ulozi(
               "roomView": "focus",
               "roomLayouts": {"room-a": {
                   "title": "Obývák", "cols": 2, "fontSize": 24, "order": 0,
+                  "widthPct": 35, "heightPx": 270,
                   "entities": ["light.test"], "excluded": [],
                   "sizes": {"light.test": "xl"},
-                  "tileStyles": {"light.test": {"label": "Strop", "color": "blue"}},
+                  "tileStyles": {"light.test": {"label": "Strop", "color": "blue", "widthPct": 37, "heightPx": 195,
+                                               "tapAction": "toggle", "doubleTapAction": "more-info",
+                                               "holdAction": "none"}},
               }}}]
     response = await client.post("/api/smarthome4u/dashboard", json={
         "preset": "overview", "columns": 2, "blocks": board,
@@ -349,6 +352,14 @@ async def test_upravy_automatickych_mistnosti_se_ulozi(
     assert layout["sizes"] == {"entity:light.test": "xl"}
     assert layout["title"] == "Obývák"
     assert layout["cols"] == 2
+    assert layout["tileStyles"]["entity:light.test"]["widthPct"] == 37
+    assert layout["tileStyles"]["entity:light.test"]["heightPx"] == 195
+    style = layout["tileStyles"]["entity:light.test"]
+    assert style["tapAction"] == "toggle"
+    assert style["doubleTapAction"] == "more-info"
+    assert style["holdAction"] == "none"
+    assert layout["widthPct"] == 35
+    assert layout["heightPx"] == 270
     assert layout["fontSize"] == 24
     assert layout["order"] == 0
 
