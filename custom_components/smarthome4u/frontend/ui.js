@@ -100,11 +100,18 @@ export function emptyState(text) {
   return h("p", { class: "muted", text });
 }
 
+const POMALE_NACITANI_MS = 5000;
+
 export function loadingState(text) {
-  return h("div", { class: "loading-state", role: "status" }, [
+  const slow = h("span", { class: "loading-state__slow", text: t.startup.slow, hidden: true });
+  const node = h("div", { class: "loading-state", role: "status" }, [
     h("span", { class: "loading-state__spinner", "aria-hidden": "true" }),
     h("span", { text }),
+    slow,
   ]);
+  // Bez vysvětlení vypadá dlouhé kolečko jako zamrzlá aplikace.
+  setTimeout(() => { if (node.isConnected) slow.hidden = false; }, POMALE_NACITANI_MS);
+  return node;
 }
 
 /* ------------------------------------------------------------------ */

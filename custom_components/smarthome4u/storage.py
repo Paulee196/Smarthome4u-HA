@@ -167,7 +167,7 @@ class Settings:
                 (PRESET_TUYA, "Chytrá domácnost"),
                 (PRESET_HOME, "Domov"),
                 (PRESET_PUDORYS, "Půdorys"),
-                (PRESET_PREHLED, "Přehled HA"),
+                (PRESET_PREHLED, "Přehled zařízení"),
             )] if legacy else [self._overview()]
         )
         if not legacy:

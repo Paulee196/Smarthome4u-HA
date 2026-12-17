@@ -34,6 +34,13 @@ const groups = [
   ["light", t.easy.lights], ["switch", t.easy.switches], ["climate", t.easy.climate],
   ["cover", t.easy.covers], ["media_player", t.easy.media],
 ];
+// Pořadí skupin v detailu místnosti. Co se ovládá, je nahoře; čidla dole.
+const roomGroups = [
+  [["light"], t.easy.lights], [["switch", "fan"], t.easy.switches],
+  [["cover"], t.easy.covers], [["climate"], t.easy.climate],
+  [["media_player", "camera"], t.easy.media],
+  [["sensor", "binary_sensor", "presence"], t.easy.sensors],
+];
 
 export function renderEasy(root, ctx, roomsOnly = false) {
   const { rooms = [], favorites = [] } = ctx.model;
@@ -81,8 +88,27 @@ export function renderEasy(root, ctx, roomsOnly = false) {
     content.append(h("div", { class: "easy-heading" }, [
       !searching && back, h("h2", { text: title, "aria-live": "polite" }),
     ]));
+    const inRoom = !searching && String(opener || "").startsWith("room");
+    const show = ({ e, room }) => device({ e, room: inRoom ? null : room });
+    // Nedostupná zařízení nepřekážejí funkčním, jsou sbalená na konci.
+    const offline = searching ? [] : items.filter(({ e }) => !e.available);
+    const online = searching ? items : items.filter(({ e }) => e.available);
     if (!items.length) content.append(textNode("p", searching ? t.easy.empty : t.easy.noDevices));
-    else content.append(grid(items.map(device)));
+    else if (inRoom) {
+      const known = new Set(roomGroups.flatMap(([kinds]) => kinds));
+      const sections = [...roomGroups, [null, t.easy.other]].map(([kinds, label]) => [label,
+        online.filter(({ e }) => kinds ? kinds.includes(kind(e)) : !known.has(kind(e)))]);
+      for (const [label, part] of sections) {
+        if (!part.length) continue;
+        content.append(h("h3", { class: "easy-subheading", text: label }), grid(part.map(show)));
+      }
+    } else if (online.length) content.append(grid(online.map(show)));
+    if (offline.length) {
+      content.append(h("details", { class: "easy-offline" }, [
+        h("summary", { text: t.easy.offlineGroup(offline.length) }),
+        grid(offline.map(show)),
+      ]));
+    }
     if (!searching) {
       back.focus();
       wrap.scrollIntoView({ block: "start" });

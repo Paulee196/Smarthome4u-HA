@@ -50,7 +50,22 @@ export async function renderAutomations(root, ctx) {
 
 function automationRow(ctx, automation) {
   const id = automation.capability?.automationId;
+  // Zapnutí je vidět jako přepínač. Klepnutí na název otevře úpravu.
+  const zapnuto = h("input", {
+    class: "switch",
+    type: "checkbox",
+    "aria-label": `${t.automations.enabled}: ${automation.name}`,
+    onchange: async () => {
+      try {
+        await api.action(automation.id, zapnuto.checked ? "turn_on" : "turn_off");
+      } catch (error) {
+        zapnuto.checked = !zapnuto.checked;
+        toast(error.message, true);
+      }
+    },
+  });
   const extras = [
+    h("label", { class: "tile__switch" }, zapnuto),
     h("button", {
       class: "tile__more",
       type: "button",
@@ -68,15 +83,6 @@ function automationRow(ctx, automation) {
   ];
 
   if (id) {
-    extras.push(
-      h("button", {
-        class: "tile__more",
-        type: "button",
-        "aria-label": t.action.rename,
-        text: "✎",
-        onclick: () => upravitAutomatizaci(ctx, id),
-      }),
-    );
     extras.push(
       h("button", {
         class: "tile__more tile__more--danger",
@@ -97,7 +103,13 @@ function automationRow(ctx, automation) {
     );
   }
 
-  return row(automation, extras);
+  return row(automation, extras, {
+    onOpen: id ? () => upravitAutomatizaci(ctx, id) : null,
+    onPaint: (next) => {
+      zapnuto.checked = next.state === "on";
+      zapnuto.disabled = !next.available;
+    },
+  });
 }
 
 /* ------------------------------------------------------------------ */

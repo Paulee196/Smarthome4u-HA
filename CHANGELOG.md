@@ -2,6 +2,32 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.20.17]
+
+- Změny stavů se stahují hromadně nejvýš jednou za vteřinu. Rychle se měnící
+  senzory výkonu a proudu už Home Assistant tolik nezatěžují.
+
+## [0.20.16]
+
+- Stav domu už nepočítá jako světla obrazovky tabletů (browser_mod).
+  Kontrolku na čidle jde jedním klepnutím přeřadit v Nastavení / Co je světlo.
+- Zařízení mají celé názvy („Světlo 1 ložnice“ místo „Světlo“).
+- Detail místnosti je rozdělený na Světla, Vypínače, Čidla a další skupiny.
+  Nedostupná zařízení jsou sbalená na konci. Na ploše se nezobrazují.
+- Panel stahuje změny jen u zařízení, která jsou právě vidět. Méně zatěžuje
+  Home Assistant.
+- Seznamy zařízení a integrací si panel na minutu pamatuje. Při dlouhém
+  načítání vysvětlí, proč to trvá.
+- Systémové součásti (zálohy, analytika…) jsou zvlášť a nedají se smazat.
+  Zařízení ukazují místo kódů výrobce název systému.
+- Automatizace mají přepínač zapnuto/vypnuto, klepnutím na název se otevřou.
+- Čísla česky („8,84 kWh“), hodnota čidla je větší než jeho název.
+- Srozumitelnější pojmy: Hodnoty místo Pomocníci, Postupy místo Skripty,
+  v editoru všude „karta“.
+- Lepší kontrast textu ve světlém motivu, větší popisky spodní lišty,
+  skutečné přepínače, náhrada za nedostupný obraz z kamery.
+- Úvodní karta, která jen opakuje název plochy, se mimo úpravy nevykresluje.
+
 ## [0.20.6]
 
 - Klepnutí na senzor otevře informace v Home Assistantu. Dvojklepnutí

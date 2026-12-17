@@ -129,7 +129,8 @@ async function renderDeviceList(root, ctx) {
 }
 
 function deviceRow(ctx, device) {
-  const subtitle = [device.manufacturer, device.model].filter(Boolean).join(" · ");
+  // Kódy výrobce jako „_TZ3000_p26flek3 · TS0001“ patří až do detailu.
+  const subtitle = device.integrationName || device.integration || "";
 
   return h("div", { class: "tile" }, [
     h(

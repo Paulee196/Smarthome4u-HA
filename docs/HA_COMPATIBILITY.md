@@ -34,6 +34,8 @@ Vše v `home.py`.
 | `hass.states.async_all` / `get` + `capability.resolve_action` | Nabídka a ověření cílů značek plánku, včetně scén, skriptů a pomocníků (od 0.17.0); chybějící cíl se ignoruje | veřejné |
 | `hass.states.async_all` + registr entit | Samostatný živý seznam pomocníků (od 0.15.2) | veřejné |
 | `hass.config_entries.async_entries` | Připojené integrace | veřejné |
+| `RegistryEntry.platform` | Obrazovky prohlížečů z `browser_mod` se nepočítají mezi zařízení domácnosti (od 0.20.16); bez registru se entita zobrazí jako dřív | veřejné |
+| `loader.async_get_integrations` (jen připojené domény) | Lidský název a druh integrace, oddělení systémových součástí (od 0.20.16); neznámá doména se ukáže pod svým kódem | veřejné |
 | `er.async_entries_for_device` | Entity jednoho zařízení | veřejné |
 | `device.primary_config_entry` | Vlastník zařízení (HA 2026.8+) | veřejné |
 | `request["hass_user"].id` | Vlastnictví a přiřazení plochy účtu, kontrola role (HA 2026.8+) | veřejné |

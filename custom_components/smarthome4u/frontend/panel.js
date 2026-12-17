@@ -12,11 +12,13 @@
 import { setAuth, api } from "./api.js";
 import { ucinnyMotiv, UDALOST as MOTIV_ZMENEN } from "./theme.js";
 import { setHost } from "./ui.js";
-import { mount, applyIncoming } from "./app.js";
+import { mount, applyIncoming, isShown } from "./app.js";
 import { t } from "./i18n.js";
 import { APP_VERSION } from "./version.js";
 
 const BATCH_MS = 200;
+// Senzory výkonu se mění několikrát za vteřinu. Změny posíláme hromadně, nejvýš jednou za vteřinu.
+const MIN_GAP_MS = 1000;
 const STYLE_FILES = ["tokens.css", "style.css"];
 const STYLE_TIMEOUT_MS = 6000;
 let panelStyles;
@@ -48,6 +50,7 @@ class Smarthome4uPanel extends HTMLElement {
     this._ready = false;
     this._pending = new Set();
     this._timer = null;
+    this._lastFlush = 0;
     this._unsubscribe = null;
     this._unsubscribeLayout = null;
     this._kioskRequest = 0;
@@ -104,6 +107,8 @@ class Smarthome4uPanel extends HTMLElement {
       this._unsubscribeLayout = null;
     }
     clearTimeout(this._timer);
+    this._timer = null;
+    this._pending.clear();
     clearInterval(this._clockTimer);
     this._clockTimer = null;
 
@@ -361,11 +366,15 @@ class Smarthome4uPanel extends HTMLElement {
         if (!entityId) return;
         if (!event?.data?.old_state && event?.data?.new_state) {
           window.dispatchEvent(new Event("sh4u-structure-changed"));
+          return;
         }
+        // Senzory v domě se mění každou chvíli. Stahujeme jen to, co je vidět.
+        if (!isShown(entityId)) return;
 
         this._pending.add(entityId);
-        clearTimeout(this._timer);
-        this._timer = setTimeout(() => this._flush(), BATCH_MS);
+        if (this._timer) return;
+        const wait = Math.max(BATCH_MS, this._lastFlush + MIN_GAP_MS - Date.now());
+        this._timer = setTimeout(() => this._flush(), wait);
       } catch (error) {
         console.warn("[Smarthome4u] Změna stavu:", error);
       }
@@ -382,6 +391,8 @@ class Smarthome4uPanel extends HTMLElement {
   }
 
   async _flush() {
+    this._timer = null;
+    this._lastFlush = Date.now();
     const ids = [...this._pending];
     this._pending.clear();
     if (!ids.length) return;

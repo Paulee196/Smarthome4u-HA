@@ -378,7 +378,12 @@ class DevicesView(Sh4uView):
 
     @handler
     async def get(self, request: web.Request) -> web.Response:
-        return web.json_response({"devices": self.home_for(request).device_list()})
+        devices = self.home_for(request).device_list()
+        info = await _configured_integrations(self.hass)
+        for device in devices:
+            domain = device.pop("integrationDomain", None)
+            device["integrationName"] = info.get(domain, {}).get("name") if domain else None
+        return web.json_response({"devices": devices})
 
 
 class HelpersView(Sh4uView):
@@ -698,6 +703,32 @@ def _convert_schema(schema) -> list:
         return []
 
 
+# Součásti Home Assistantu, které laik nepřidával a nemá je mazat.
+SYSTEM_DOMAINS = frozenset({
+    "analytics", "backup", "cloud", "go2rtc", "hassio", "sun",
+    "homeassistant_hardware", "homeassistant_green", "homeassistant_yellow",
+    "homeassistant_sky_connect", "radio_browser", "shopping_list",
+})
+
+
+async def _configured_integrations(hass: HomeAssistant) -> dict[str, dict]:
+    """Název a druh jen u připojených integrací. Manifesty už má HA v paměti."""
+    domains = {entry.domain for entry in hass.config_entries.async_entries()}
+    loaded = await async_get_integrations(hass, domains)
+    info: dict[str, dict] = {}
+    for domain in domains:
+        item = loaded.get(domain)
+        if item is None or isinstance(item, Exception):
+            info[domain] = {"name": domain, "system": domain in SYSTEM_DOMAINS}
+            continue
+        typ = getattr(item, "integration_type", None)
+        info[domain] = {
+            "name": getattr(item, "name", domain) or domain,
+            "system": domain in SYSTEM_DOMAINS or typ == "system",
+        }
+    return info
+
+
 class IntegrationsView(Sh4uView):
     url = f"{API_BASE}/integrations"
     name = "api:smarthome4u:integrations"
@@ -705,8 +736,9 @@ class IntegrationsView(Sh4uView):
     @handler
     @technician
     async def get(self, request: web.Request) -> web.Response:
-        # Na pouhý seznam nenačítejte stovky manifestů katalogu.
-        names = self.hass.data.get(DOMAIN, {}).get("names", {})
+        # Na pouhý seznam nenačítejte stovky manifestů katalogu,
+        # jen manifesty toho, co je opravdu připojené.
+        info = await _configured_integrations(self.hass)
         devices = dr.async_get(self.hass)
 
         per_entry: dict[str, int] = {}
@@ -721,7 +753,8 @@ class IntegrationsView(Sh4uView):
                 "entryId": entry.entry_id,
                 "domain": entry.domain,
                 "title": entry.title,
-                "name": names.get(entry.domain, entry.domain),
+                "name": info.get(entry.domain, {}).get("name", entry.domain),
+                "system": info.get(entry.domain, {}).get("system", False),
                 "state": entry.state.value if entry.state else None,
                 "deviceCount": per_entry.get(entry.entry_id, 0),
             }
@@ -734,7 +767,7 @@ class IntegrationsView(Sh4uView):
             {
                 "flowId": flow["flow_id"],
                 "handler": flow["handler"],
-                "name": names.get(flow["handler"], flow["handler"]),
+                "name": info.get(flow["handler"], {}).get("name", flow["handler"]),
                 "title": (flow.get("context") or {})
                 .get("title_placeholders", {})
                 .get("name"),

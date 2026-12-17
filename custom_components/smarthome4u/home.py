@@ -62,6 +62,7 @@ FORWARDED_ATTRIBUTES = (
 )
 
 HIDDEN_CATEGORIES = {"config", "diagnostic"}
+TECHNICAL_PLATFORMS = frozenset({"browser_mod"})
 
 # Co znamená "je otevřené" - zajímá to na první pohled při odchodu z domu.
 OPENING_CLASSES = frozenset({"door", "window", "garage_door", "opening"})
@@ -117,21 +118,23 @@ class Home:
             or attributes.get("device_class")
         )
 
-        name = (
-            (entry.name if entry else None)
-            or attributes.get("friendly_name")
-            or (entry.original_name if entry else None)
-            or state.entity_id
-        )
-
         area_id = None
         device_id = None
+        device = None
         if entry is not None:
             device_id = entry.device_id
             area_id = entry.area_id
-            if area_id is None and device_id:
+            if device_id:
                 device = dr.async_get(self.hass).async_get(device_id)
-                area_id = device.area_id if device else None
+                if area_id is None and device:
+                    area_id = device.area_id
+
+        device_name = (device.name_by_user or device.name) if device else None
+        name = _display_name(
+            attributes.get("friendly_name"),
+            (entry.name or entry.original_name) if entry else None,
+            device_name,
+        ) or state.entity_id
 
         schopnost = capability.classify(domain, device_class, attributes)
 
@@ -156,6 +159,7 @@ class Home:
             # Persistentní identita. entity_id je jen měnitelný atribut.
             "ref": entry.id if entry else refs.ref_for_entity(self.hass, state.entity_id),
             "name": name,
+            "deviceName": device_name.strip() if device_name else None,
             "domain": domain,
             "deviceClass": device_class,
             "deviceId": device_id,
@@ -188,6 +192,11 @@ class Home:
                 continue
 
             if self._override(state.entity_id).get("hidden"):
+                continue
+
+            # Obrazovky prohlížečů z browser_mod nejsou zařízení domácnosti.
+            # Jinak je Stav domu počítá jako rozsvícená světla.
+            if not technical and entry is not None and entry.platform in TECHNICAL_PLATFORMS:
                 continue
 
             view = self._entity_view(state, entry)
@@ -310,7 +319,7 @@ class Home:
             for view in self._visible()
             if view["capability"].get("kind") == kind
         ]
-        return sorted(found, key=lambda item: item["name"].lower())
+        return sorted(found, key=lambda item: (not item["available"], item["name"].lower()))
 
     # ------------------------------------------------------------------
     # Zařízení
@@ -322,11 +331,18 @@ class Home:
             for entry in self.hass.config_entries.async_entries()
         }
 
+    def _integration_domains(self) -> dict[str, str]:
+        return {
+            entry.entry_id: entry.domain
+            for entry in self.hass.config_entries.async_entries()
+        }
+
     def device_list(self) -> list[dict]:
         devices = dr.async_get(self.hass)
         entities = er.async_get(self.hass)
         areas = ar.async_get(self.hass)
         titles = self._integration_titles()
+        domains = self._integration_domains()
 
         counts: dict[str, int] = {}
         for entry in entities.entities.values():
@@ -349,6 +365,7 @@ class Home:
                     "areaName": area.name if area else None,
                     # Zařízení patří právě jedné config entry (HA 2026.8+).
                     "integration": titles.get(device.primary_config_entry or ""),
+                    "integrationDomain": domains.get(device.primary_config_entry or ""),
                     "viaDeviceId": device.via_device_id,
                     "entityCount": counts.get(device.id, 0),
                 }
@@ -520,10 +537,14 @@ class Home:
         druhé a to u třiceti zásuvek nikdo dělat nebude.
         """
         areas = ar.async_get(self.hass)
+        registry = er.async_get(self.hass)
         seznam = []
 
         for view in self._visible(technical=True):
             if view["domain"] != "light":
+                continue
+            entry = registry.async_get(view["id"])
+            if entry is not None and entry.platform in TECHNICAL_PLATFORMS:
                 continue
 
             area = areas.async_get_area(view["areaId"]) if view["areaId"] else None
@@ -642,9 +663,35 @@ class Home:
         return souhrny
 
 
-def _entity_sort_key(view: dict) -> tuple[int, str]:
+def _entity_sort_key(view: dict) -> tuple[int, int, str]:
+    # Nedostupná zařízení až na konec, ať nepřekážejí funkčním.
     kind = view["capability"].get("kind", "unsupported")
-    return (KIND_ORDER.get(kind, 99), view["name"].lower())
+    return (0 if view["available"] else 1, KIND_ORDER.get(kind, 99), view["name"].lower())
+
+
+def _display_name(
+    friendly: str | None, entity_name: str | None, device_name: str | None
+) -> str | None:
+    """Název, pod kterým zařízení zná uživatel.
+
+    Home Assistant skládá friendly_name z názvu zařízení a názvu entity
+    ("Světlo 1 ložnice Světlo"). Samotný název entity ("Světlo") je pro
+    dvacet dlaždic stejný. Když název zařízení už slovo z názvu entity
+    obsahuje, stačí název zařízení.
+    """
+    text = " ".join((friendly or entity_name or device_name or "").split())
+    if not text:
+        return None
+    device = " ".join((device_name or "").split())
+    entity = " ".join((entity_name or "").split())
+    if (
+        device
+        and entity
+        and text.casefold() == f"{device} {entity}".casefold()
+        and entity.casefold() in device.casefold()
+    ):
+        text = device
+    return text[0].upper() + text[1:]
 
 
 def _room_sort_key(room: dict) -> tuple[int, int, str]:

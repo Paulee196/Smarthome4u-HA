@@ -1653,6 +1653,13 @@ function hodiny() {
 function nadpisPlochy(ctx, blok) {
   const preset = ctx.model.dashboardTemplate || "overview";
   const defaults = t.dashboardIntro[preset] || t.dashboardIntro.tuya;
+  // Stejný nadpis už je v hlavičce i ve výběru plochy. Mimo úpravy ho
+  // nevykreslujeme potřetí, ať první obrazovka patří ovládání.
+  const nazevPlochy = (ctx.model.dashboards || []).find((item) => item.id === ctx.model.preset)?.name;
+  const nadpis = blok.title || defaults.title;
+  if (!ctx.editing && nazevPlochy && nadpis.trim().toLowerCase() === nazevPlochy.trim().toLowerCase()) {
+    return null;
+  }
   return h("header", { class: `dashboard-intro dashboard-intro--${preset}` }, [
     h("span", { class: "experience__eyebrow", text: defaults.eyebrow }),
     h("span", { class: "dashboard-intro__glyph panel__glyph" }, icon(blok.icon || "home")),
@@ -1712,13 +1719,20 @@ function stavDomu(ctx) {
   let lights = [];
   const off = button(t.home.allLightsOff, () => zhasnoutVse(lights), "button--ghost");
   off.disabled = ctx.editing;
+  // Kontrolka na čidle se tváří jako světlo. Technik ji opraví jedním klepnutím.
+  const oprava = ctx.jeTechnik && !ctx.editing
+    ? button(t.status.notALight, () => { window.location.hash = "#/settings"; }, "button--ghost")
+    : null;
   sledujStavDomu(ctx, (summary, active) => {
     status.replaceChildren(...radkyStavu(summary).map(([iconName, count, text]) =>
       veta(iconName, text, count > 0)));
     lights = active;
     off.hidden = !summary.lightsOn;
+    if (oprava) oprava.hidden = !summary.lightsOn;
   });
-  return ramec(t.blocks.status, "home", h("div", { class: "stack dashboard-status-body" }, [status, off]));
+  return ramec(t.blocks.status, "home", h("div", { class: "stack dashboard-status-body" }, [
+    status, off, oprava,
+  ]));
 }
 
 function metrika(ctx, blok) {
@@ -1964,7 +1978,11 @@ function automatickeMistnosti(ctx, blok, ulozit, selectRoom) {
     const entities = room.entities || [];
     const refs = entities.map((entity) => ctx.entityRef(entity));
     const saved = layouts[key] || {};
-    const visible = visibleRoomRefs(room, saved, ctx.entityRef);
+    const offlineRefs = new Set(entities.filter((entity) => !entity.available)
+      .map((entity) => ctx.entityRef(entity)));
+    // Na ploše jen funkční zařízení. V úpravách zůstávají všechna.
+    const visible = visibleRoomRefs(room, saved, ctx.entityRef)
+      .filter((ref) => ctx.editing || !offlineRefs.has(ref));
     const tileBlock = { id: `auto-${key}`, type: "entities", entities: visible,
       sizes: saved.sizes || {}, tileStyles: saved.tileStyles || {} };
     const roomCtx = { ...ctx, model: { ...ctx.model, scenes: [] },

@@ -42,6 +42,10 @@ export function watch(entityId, update) {
   return () => updates.delete(update);
 }
 
+export function isWatched(entityId) {
+  return Boolean(watchers.get(entityId)?.size);
+}
+
 export function clearWatchers() {
   watchers.clear();
 }
@@ -269,6 +273,11 @@ export function card(entity, volby = {}) {
           loading: "lazy",
         })
       : null;
+  // Rozbitý obrázek s alt textem vypadá jako chyba aplikace.
+  if (nahled) nahled.addEventListener("error", () => {
+    const misto = h("span", { class: "card__nahled card__nahled--missing", text: t.state.cameraMissing });
+    nahled.replaceWith(misto);
+  }, { once: true });
   const name = h("span", { class: "card__name", text: appearance.label || entity.name });
   const state = h("span", { class: "card__state" });
   const mediaTitle = kind === "media_player"
@@ -293,7 +302,7 @@ export function card(entity, volby = {}) {
         class: "card__more",
         type: "button",
         "aria-label": volby.detailLabel ? `${entity.name} – ${volby.detailLabel}`
-          : `${entity.name} – ${t.control.value}`,
+          : `${t.control.more}: ${entity.name}`,
         text: "⋯",
         onclick: () => openControls(current),
       }),
@@ -362,9 +371,10 @@ export function card(entity, volby = {}) {
 }
 
 /** Řádek do seznamu. Používají ho scény, automatizace a správa. */
-export function row(entity, extras = []) {
+export function row(entity, extras = [], volby = {}) {
   const kind = entity.capability?.kind;
-  const primary = PRIMARY[kind];
+  const primary = volby.onOpen ? null : PRIMARY[kind];
+  const onMain = volby.onOpen || (primary ? () => send(current, ...primary(current)) : null);
 
   const name = h("span", { class: "tile__name", text: entity.name });
   const state = h("span", { class: "tile__state" });
@@ -372,11 +382,11 @@ export function row(entity, extras = []) {
   let current = entity;
 
   const main = h(
-    primary ? "button" : "div",
+    onMain ? "button" : "div",
     {
       class: "tile__main",
-      type: primary ? "button" : null,
-      onclick: primary ? () => send(current, ...primary(current)) : null,
+      type: onMain ? "button" : null,
+      onclick: onMain,
     },
     [
       h("span", { class: "tile__glyph accent-" + deviceAccent(entity) }, iconFor(entity)),
@@ -393,7 +403,8 @@ export function row(entity, extras = []) {
     state.textContent = text;
     state.className = `tile__state tile__state--${tone}`;
     root.classList.toggle("tile--active", tone === "on");
-    if (main.tagName === "BUTTON") main.disabled = !next.available;
+    if (main.tagName === "BUTTON" && !volby.onOpen) main.disabled = !next.available;
+    volby.onPaint?.(next);
   }
 
   paint(entity);

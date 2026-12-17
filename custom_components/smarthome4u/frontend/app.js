@@ -7,7 +7,7 @@
 import { api } from "./api.js";
 import { t } from "./i18n.js";
 import { icon } from "./icons.js";
-import { applyStates, clearWatchers, nastavitOblibene } from "./controls.js";
+import { applyStates, clearWatchers, isWatched, nastavitOblibene } from "./controls.js";
 import { closeDialog, h } from "./ui.js";
 import { isEasy, rememberEasy } from "./easy.js";
 import * as dashboardBlocks from "./blocks.js";
@@ -194,6 +194,11 @@ export function applyIncoming(entities) {
   } catch (error) {
     console.warn("[Smarthome4u] Změnu stavu se nepodařilo promítnout:", error);
   }
+}
+
+/** Zajímá panel tahle entita? Změny ostatních senzorů nemá smysl stahovat. */
+export function isShown(entityId) {
+  return liveCopies.has(entityId) || isWatched(entityId);
 }
 
 /** Co si správce přepnul v tomhle sezení. Jinak technický režim. */

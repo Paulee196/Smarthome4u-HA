@@ -18,6 +18,15 @@ function vyjmenovat(jmena) {
   return `${seznam.slice(0, MAX_JMEN).join(", ")} a dalších ${zbytek}.`;
 }
 
+/* Čísla česky: desetinná čárka a rozumný počet míst („8,84 kWh“, ne „8.842 kWh“). */
+function cislo(stav) {
+  if (typeof stav !== "string" || !/^-?\d+(\.\d+)?$/.test(stav.trim())) return stav;
+  const hodnota = Number(stav);
+  const abs = Math.abs(hodnota);
+  const mist = abs < 10 ? 2 : abs < 1000 ? 1 : 0;
+  return hodnota.toLocaleString("cs-CZ", { maximumFractionDigits: mist });
+}
+
 export const t = {
   appName: "Smarthome4u",
   easy: {
@@ -32,6 +41,8 @@ export const t = {
     allOff: "Zhasnuto", lit: n => "Svítí " + n, unavailable: n => "Nedostupné " + n,
     alert: "Vyžaduje pozornost", unknown: "Stav není znám", working: "Čekám…",
     count: n => n + " zařízení", shortScenes: "Scény",
+    sensors: "Čidla", other: "Ostatní",
+    offlineGroup: n => `Nedostupná zařízení (${n})`,
   },
   startup: {
     updateAvailable: "SmartHome4U byl aktualizován. Načtěte panel znovu.",
@@ -39,6 +50,7 @@ export const t = {
     loading: "Načítám panel…",
     failed: "Panel se nepodařilo načíst.",
     retry: "Zkusit znovu",
+    slow: "Načítání trvá déle než obvykle. Domácnost je teď vytížená, chvíli vydržte.",
   },
 
   nav: {
@@ -68,6 +80,7 @@ export const t = {
   },
 
   status: {
+    notALight: "Není to světlo? Upravit",
     // Stav domu se píše větou. Číslo bez kontextu nikomu nic neřekne.
     allLightsOff: "Nikde nesvítí.",
     lightsOn: (pocet, jmena) =>
@@ -108,6 +121,7 @@ export const t = {
       "Tuhle část se nepodařilo vykreslit. Zbytek aplikace funguje dál - " +
       "vlevo se dá přepnout jinam.",
     retry: "Zkusit znovu",
+    slow: "Načítání trvá déle než obvykle. Domácnost je teď vytížená, chvíli vydržte.",
   },
 
   notice: {
@@ -197,31 +211,31 @@ export const t = {
   scenes: {
     title: "Scény",
     scenes: "Scény",
-    scripts: "Skripty",
+    scripts: "Postupy",
     empty: "Zatím nemáte žádné scény.",
     create: "Nová scéna",
-    createScript: "Nový skript",
+    createScript: "Nový postup",
     sceneName: "Název scény",
     pickDevices: "Zařízení ve scéně",
     searchDevices: "Hledat zařízení",
     pickAtLeastOne: "Vyberte alespoň jedno zařízení.",
     noDevices: "Nemáte dostupné zařízení, jehož stav lze uložit do scény.",
     noMatches: "Žádné zařízení neodpovídá hledání.",
-    emptyScripts: "Zatím nemáte žádné skripty.",
-    noScriptDevices: "Nemáte zařízení ani scénu, které může skript ovládat.",
-    scriptName: "Název skriptu",
-    scriptHint: "Skript vykoná vybrané kroky v uvedeném pořadí.",
+    emptyScripts: "Zatím nemáte žádné postupy.",
+    noScriptDevices: "Nemáte zařízení ani scénu, které může postup ovládat.",
+    scriptName: "Název postupu",
+    scriptHint: "Postup provede vybrané kroky v uvedeném pořadí.",
     device: "Zařízení nebo scéna",
     action: "Co se má stát",
     addStep: "Přidat krok",
-    tooManySteps: "Skript může mít nejvýš 20 kroků.",
+    tooManySteps: "Postup může mít nejvýš 20 kroků.",
     step: (number) => `Krok ${number}`,
     moveUp: "Nahoru",
     moveDown: "Dolů",
     scriptActions: {
       turn_on: "Zapnout", turn_off: "Vypnout", open: "Otevřít",
       close: "Zavřít", lock: "Zamknout", unlock: "Odemknout",
-      activate: "Aktivovat scénu", run: "Spustit skript", press: "Stisknout",
+      activate: "Aktivovat scénu", run: "Spustit postup", press: "Stisknout",
       play_pause: "Přehrát nebo pozastavit", stop: "Zastavit",
     },
     createdWith: (n) => `Scéna uložena. Zapsáno zařízení: ${n}.`,
@@ -230,6 +244,7 @@ export const t = {
   },
 
   automations: {
+    enabled: "Zapnuto",
     title: "Automatizace",
     empty: "Zatím nemáte žádné automatizace.",
     create: "Nová automatizace",
@@ -291,7 +306,7 @@ export const t = {
       device: "Zapnout, vypnout nebo přepnout",
       value: "Nastavit hodnotu",
       scene: "Spustit scénu",
-      script: "Spustit skript",
+      script: "Spustit postup",
       wait: "Počkat",
       notify: "Poslat upozornění",
     },
@@ -392,7 +407,7 @@ export const t = {
     title: "Integrace",
     tabDevices: "Zařízení",
     tabIntegrations: "Integrace",
-    tabHelpers: "Pomocníci",
+    tabHelpers: "Hodnoty",
     configured: "Připojené systémy",
     discovered: "Nalezeno ve vaší síti",
     discoveredHint:
@@ -411,17 +426,19 @@ export const t = {
       "Odebráním zmizí i všechna zařízení, která tenhle systém přinesl. " +
       "Opravdu pokračovat?",
     problem: "Nefunguje správně",
-    helpers: "Pomocníci",
+    helpers: "Přepínače a hodnoty",
     helpersHint:
-      "Pomocník je hodnota, kterou si dům pamatuje - cílová teplota, " +
-      "práh jasu, přepínač režimu. Použijete ji pak v automatizacích.",
-    addHelper: "Vytvořit pomocníka",
-    loadingHelpers: "Načítám pomocníky…",
-    noHelpers: "Zatím nemáte žádné pomocníky.",
-    editHelper: "Upravit pomocníka",
-    helperName: "Název pomocníka",
-    helperCatalogHint: "Vyberte typ pomocníka, který Home Assistant dovoluje založit průvodcem.",
-    noHelperFlows: "Tato instalace nenabízí pomocníka, kterého lze založit průvodcem.",
+      "Hodnoty, které si dům pamatuje - cílová teplota, " +
+      "práh jasu, přepínač režimu. Použijete je pak v automatizacích.",
+    addHelper: "Přidat hodnotu",
+    loadingHelpers: "Načítám hodnoty…",
+    noHelpers: "Zatím nemáte žádné uložené hodnoty.",
+    editHelper: "Upravit hodnotu",
+    helperName: "Název",
+    helperCatalogHint: "Vyberte, jakou hodnotu chcete přidat.",
+    noHelperFlows: "Tady zatím nejde přidat žádnou hodnotu.",
+    systemParts: n => `Systémové součásti (${n})`,
+    systemHint: "Tyhle části patří k samotnému systému. Nemažou se.",
     helperTypes: {
       input_boolean: "Přepínač", input_number: "Číslo",
       input_select: "Výběr", input_text: "Text",
@@ -467,6 +484,7 @@ export const t = {
   },
 
   settings: {
+    loading: "Načítám další nastavení…",
     whatIsLight: "Co je světlo",
     whatIsLightHint:
       "Home Assistant hlásí jako světlo i relé v prodlužce, zásuvku " +
@@ -602,7 +620,7 @@ export const t = {
     actionModes: {
       none: "Nedělat nic", room: "Otevřít místnost", details: "Otevřít ovládání",
       toggle: "Přepnout", turn_on: "Zapnout", turn_off: "Vypnout",
-      activate: "Spustit scénu", run: "Spustit skript nebo automatizaci",
+      activate: "Spustit scénu", run: "Spustit postup nebo automatizaci",
       increment: "Zvýšit počítadlo", decrement: "Snížit počítadlo",
       reset: "Vynulovat počítadlo", start: "Spustit časovač",
       pause: "Pozastavit časovač", cancel: "Zrušit časovač",
@@ -676,8 +694,8 @@ export const t = {
       description: "Klidná kombinace Google Home a Apple Home.",
     },
     prehled: {
-      name: "Přehled HA",
-      description: "Souhrn domácnosti a zařízení podle Home Assistantu.",
+      name: "Přehled zařízení",
+      description: "Souhrn domácnosti a všech zařízení.",
     },
     pudorys: {
       name: "Půdorys",
@@ -745,7 +763,7 @@ export const t = {
     auto_rooms: "Nové místnosti a zařízení se přidají samy podle Home Assistanta",
     floorplan: "Interaktivní plánek s ikonami a detaily místností",
     headline: "Název a krátký popis plochy",
-    entity: "Samostatná karta zařízení nebo entity Home Assistanta",
+    entity: "Samostatná karta jednoho zařízení",
     clock: "Velké hodiny a datum",
     status: "Svítí, zamčeno, zavřeno - třemi větami",
     alerts: "Kouř, voda, plyn. Ukáže se, jen když je co hlásit",
@@ -817,17 +835,17 @@ export const t = {
   editor: {
     title: "Úprava plochy",
     properties: "Karta",
-    chooseBlock: "Vyberte prvek na ploše a upravte ho zde.",
-    duplicate: "Zkopírovat prvek",
+    chooseBlock: "Vyberte kartu na ploše a upravte ji zde.",
+    duplicate: "Zkopírovat kartu",
     snapHint: "Karta se při přesouvání přichytává po 10 pixelech.",
     contentOnCanvas: "Zařízení přidáte z knihovny níže. Jejich vzhled a pořadí upravíte v náhledu karty.",
     hint:
-      "Otevřete kartu tlačítkem Upravit. Na telefonu použijte Výš a Níže. " +
-      "Na počítači kartu přesuňte myší nebo změňte velikost za rohy. Změny se ukládají automaticky.",
+      "Kartu otevřete ikonou tužky. Na telefonu ji posunete tlačítky Výš a Níže, " +
+      "na počítači myší; velikost změníte tažením za roh. Změny se ukládají samy.",
     edit: "Upravit plochu",
     undo: "Zpět",
     redo: "Znovu",
-    addBlock: "Přidat prvek",
+    addBlock: "Přidat kartu",
     addTab: "Přidat",
     addCard: "Přidat kartu",
     cardsOnBoard: "Karty na ploše",
@@ -841,12 +859,12 @@ export const t = {
     noMatchingCards: "Žádná karta neodpovídá hledání.",
     moveEarlier: "Výš",
     moveLater: "Níže",
-    addBlockHint: "Vyberte, co chcete na plochu přidat. Nový prvek se objeví pod ostatními a můžete ho přesunout i upravit.",
-    emptyCanvasHint: "Prvek vyberte v panelu Přidat.",
-    removeBlock: "Odebrat blok",
-    blockEmpty: "Tenhle blok teď nemá co ukázat. Až bude, objeví se sám.",
-    blockFailed: "Blok se nepodařilo vykreslit.",
-    allBlocksUsed: "Všechny bloky už na ploše máte.",
+    addBlockHint: "Vyberte, co chcete na plochu přidat. Nová karta se objeví pod ostatními a můžete ji přesunout i upravit.",
+    emptyCanvasHint: "Kartu vyberte v panelu Přidat.",
+    removeBlock: "Odebrat kartu",
+    blockEmpty: "Tahle karta teď nemá co ukázat. Až bude, objeví se sama.",
+    blockFailed: "Kartu se nepodařilo vykreslit.",
+    allBlocksUsed: "Všechny karty už na ploše máte.",
     emptyBoard:
       "Plocha je prázdná. Klepněte na Upravit plochu a přidejte bloky.",
     noVisibleBlocks: "Na této ploše se teď nic nezobrazuje. Otevřete úpravy a zkontrolujte nastavení prvků.",
@@ -1008,6 +1026,7 @@ export const t = {
   },
 
   control: {
+    more: "Další možnosti",
     brightness: "Jas",
     colorTemp: "Teplota bílé",
     color: "Barva",
@@ -1067,6 +1086,8 @@ export const t = {
     idle: "Nečinné",
     playing: "Přehrává",
     paused: "Pozastaveno",
+    camera: { recording: "Nahrává", streaming: "Živý přenos", idle: "Připraveno" },
+    cameraMissing: "Obraz z kamery teď není k dispozici",
   },
 
   hvac: {
@@ -1163,7 +1184,8 @@ export function describeState(entity) {
     case "sensor":
     case "number": {
       const unit = attrs.unit_of_measurement || entity.capability?.unit;
-      return { text: unit ? `${entity.state} ${unit}` : entity.state, tone: "off" };
+      const value = cislo(entity.state);
+      return { text: unit ? `${value} ${unit}` : value, tone: "off" };
     }
 
     case "counter":
@@ -1206,6 +1228,9 @@ export function describeState(entity) {
     case "script":
     case "button":
       return { text: "", tone: "off" };
+
+    case "camera":
+      return { text: t.state.camera[entity.state] || t.state.camera.idle, tone: entity.state === "recording" ? "on" : "off" };
 
     default:
       return { text: entity.state, tone: "off" };

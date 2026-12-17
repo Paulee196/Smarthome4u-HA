@@ -18,6 +18,7 @@ import {
   dialog,
   emptyState,
   field,
+  loadingState,
   selectInput,
   textInput,
   toast,
@@ -47,13 +48,19 @@ export async function renderSettings(root, ctx) {
   // Vzhled si volí každý sám, i kdo není správce.
   root.append(sekceMotiv());
 
+  // Bez ukazatele vypadá pomalé načtení jako Nastavení, kde nic dalšího není.
+  const nacitani = loadingState(t.settings.loading);
+  root.append(nacitani);
   let nastaveni;
   try {
     nastaveni = await api.settings();
   } catch (error) {
+    nacitani.remove();
     root.append(emptyState(error.message));
     return;
   }
+  nacitani.remove();
+  if (!root.isConnected) return;
 
   root.append(sekceDashboard(ctx, nastaveni));
   if (!muzeNastavovat) return;
