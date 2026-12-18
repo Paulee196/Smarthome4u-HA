@@ -35,7 +35,7 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
   const width = selectInput(availableWidths.map((value) => ({
     value: String(value), label: t.editor.width(value, columns),
   })), String(availableWidths.includes(block.cols) ? block.cols : availableWidths[0]));
-  let refs = block.entities ? [...block.entities] : [];
+  let refs = single && block.entityRef ? [block.entityRef] : [...(block.entities || [])];
   let fields;
   let drawSelection = () => {};
   let build = () => ({ ...block, entities: refs });
@@ -53,6 +53,7 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
       buttonSave.disabled = !valid();
     }
   });
+  const details = h("div", { class: "setup-details" });
   const cardPreview = h("div", { class: "dashboard-card-setup__preview" });
   const redraw = () => {
     drawSelection();
@@ -60,7 +61,7 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     const content = preview
       ? preview(draft)
       : h("div", { class: "cards" }, refs.map((ref) => ctx.entityByRef(ref))
-        .filter(Boolean).map((entity) => card(entity, { editing: true })));
+        .filter(Boolean).map((entity) => card(entity, { editing: true, appearance: single ? { label: title.value.trim() } : {} })));
     cardPreview.replaceChildren(h("p", { class: "field__label", text: caption.preview }),
       content?.childElementCount ? content : emptyState(caption.previewEmpty));
     buttonSave.disabled = saving || !valid();
@@ -69,21 +70,27 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
   if (single) {
     const source = h("div", { class: "device-source" });
     const choose = () => {
+      details.hidden = true;
+      buttonSave.hidden = true;
       const picker = devicePicker(ctx, { entities: candidates, vybrane: refs[0], filtr: () => true,
         onVyber: ref => {
           refs = [ref];
           const selected = ctx.entityByRef(ref);
           title.placeholder = selected?.name || t.blocks.entity;
           const room = (ctx.model.rooms || []).find(r => r.entities?.some(e => ctx.entityRef(e) === ref));
-          source.replaceChildren(h("span", { text: [selected?.name, room?.name].filter(Boolean).join(" · ") }),
+          details.hidden = false;
+          buttonSave.hidden = false;
+          source.replaceChildren(h("strong", { class: "setup-selected", role: "status",
+            text: "✓ " + [selected?.name, room?.name].filter(Boolean).join(" · ") }),
             button(t.cardSetup.changeDevice, () => {
               choose();
               source.querySelector("input").focus();
             }, "button--ghost"));
           redraw();
-          buttonSave.focus();
+          buttonSave.focus({ preventScroll: true });
+          source.scrollIntoView?.({ block: "start" });
         } });
-      source.replaceChildren(picker);
+      source.replaceChildren(h("strong", { class: "picker__title", text: t.picker.title }), picker);
     };
     build = () => ({ ...block, entityRef: refs[0] });
     valid = () => Boolean(refs[0] && ctx.entityByRef(refs[0]));
@@ -159,12 +166,15 @@ export function cardSetup(ctx, block, { commit, preview, back, columns = 4, crea
     choice.addEventListener("change", () => { add.disabled = !choice.value; });
   }
   title.addEventListener("input", redraw);
-  dialog.append(...[
-    creating && h("h2", { text: configuredCardTitle(block.type) }),
-    ...fields,
+  details.append(...[
     field(t.editor.label, title),
     creating && !mobile && availableWidths.length > 1 && field(t.editor.columns, width),
     cardPreview,
+  ].filter(Boolean));
+  dialog.append(...[
+    creating && h("h2", { text: configuredCardTitle(block.type) }),
+    ...fields,
+    details,
     h("div", { class: mobile ? "dashboard-card-setup__actions" : "row" }, [buttonSave,
       back && button(caption.back, back, "button--ghost")]),
   ].filter(Boolean));

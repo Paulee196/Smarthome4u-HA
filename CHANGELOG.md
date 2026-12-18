@@ -2,6 +2,15 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.20.18]
+
+- Po volbě „Jedno zařízení“ se nejdřív otevře výběr zařízení. Seznam lze
+  zúžit podle místnosti a typu. U položek jsou vidět hodnoty nebo stavy.
+- Po výběru se ukáže náhled s vlastním názvem a tlačítko pro přidání.
+  Výběr lze změnit bez uložení a bez ovládání zařízení.
+- Hodnoty čidel, zapnutá zařízení a typy karet mají odlišné označení.
+  Ručně zvolené barvy zůstávají zachované.
+
 ## [0.20.17]
 
 - Změny stavů se stahují hromadně nejvýš jednou za vteřinu. Rychle se měnící

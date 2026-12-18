@@ -8,7 +8,7 @@ const tag='smarthome4u-panel-v'+version.replaceAll('.','-');
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try {
- for(const width of [360,1280]) {
+ for(const width of [320,360,768,1280]) {
   const page=await browser.newPage({viewport:{width,height:800},hasTouch:true,isMobile:width<600});
   page.setDefaultTimeout(3500);
   const errors=[];
@@ -19,15 +19,15 @@ const tag='smarthome4u-panel-v'+version.replaceAll('.','-');
   const model={version,preset:'overview',dashboards:[{id:'overview',name:'Přehled domácnosti'},{id:'other',name:'Ložnice'}],
     user:{id:'tester',role:'admin'},canEditDashboard:true,
     rooms:[{id:'hall',name:'Chodba',entities:[{id:'light.hall',name:'Světlo',state:'off',available:true,capability:{kind:'light'}},
-      {id:'sensor.voltage',name:'Napětí',deviceClass:'voltage',state:'231',available:true,capability:{kind:'sensor'}}]}],
+      {id:'sensor.voltage',name:'Napětí',deviceClass:'voltage',attributes:{unit_of_measurement:'V'},state:'231',available:true,capability:{kind:'sensor'}}]}],
     board:{columns:4,blocks:[{id:'title',type:'headline',title:'Domov'},{id:'rooms',type:'auto_rooms'}]}};
   const scene={id:'scene.sleep',name:'Spánek',capability:{kind:'scene'},available:true};
   model.scenes=[scene];
   model.sceneChoices=[scene];
   model.rooms.push({id:'bath',name:'Koupelna',entities:[
     {id:'light.bath',ref:'stable-light',name:'Světlo',state:'on',available:true,capability:{kind:'switch',fromLight:true}},
-    {id:'sensor.pracka_napeti',name:'Napětí',state:'231',available:true,capability:{kind:'sensor'}},
-    {id:'sensor.susicka_napeti',name:'Napětí',state:'232',available:true,capability:{kind:'sensor'}},
+    {id:'sensor.pracka_napeti',name:'Napětí',deviceClass:'voltage',attributes:{unit_of_measurement:'V'},state:'231',available:true,capability:{kind:'sensor'}},
+    {id:'sensor.susicka_napeti',name:'Napětí',deviceClass:'voltage',attributes:{unit_of_measurement:'V'},state:'232',available:true,capability:{kind:'sensor'}},
     {id:'sensor.level',name:'Hladina',state:'50',attributes:{unit_of_measurement:'%'},available:true,capability:{kind:'sensor'}}
   ]});
   model.dashboardTemplate='blank';
@@ -51,8 +51,17 @@ const tag='smarthome4u-panel-v'+version.replaceAll('.','-');
       await item.click();
       assert(await confirm.isDisabled());
       assert(!/false|undefined/.test(await setup.innerText()));
-      if(process.env.SH4U_SCREEN)await page.screenshot({path:process.env.TEMP+'/picker14-'+width+'.png'});
+      if(process.env.SH4U_SCREEN)await page.screenshot({path:process.env.TEMP+'/picker18-'+width+'.png'});
       const search=setup.locator('.device-picker input');
+      assert(!await confirm.isVisible());
+      const roomFilter=setup.getByRole('combobox',{name:'Místnost',exact:true});
+      const typeFilter=setup.getByRole('combobox',{name:'Typ zařízení',exact:true});
+      await roomFilter.selectOption({label:'Koupelna'});
+      await typeFilter.selectOption('sensor');
+      assert.equal(await setup.locator('.tile--volba').count(),3);
+      assert(await setup.locator('.device-picker').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await setup.getByText('Zrušit filtry').click();
+      assert.equal(await setup.locator('.tile--volba').count(),7);
       await search.fill('napeti koupelna');
       const readings=await setup.locator('.tile__name').allTextContents();
       assert.equal(readings.length,2);
@@ -61,10 +70,13 @@ const tag='smarthome4u-panel-v'+version.replaceAll('.','-');
       assert.equal(await setup.locator('.tile--volba').count(),0);
       await search.fill('svetlo koupelna');
       await setup.locator('.tile--volba').click();
+      assert(await confirm.isVisible() && await confirm.isEnabled());
+      assert.match(await setup.locator('.setup-selected').innerText(),/Světlo.*Koupelna/);
       await setup.getByText('Změnit zařízení').click();
       await search.fill('light.bath');
       await setup.locator('.tile--volba').click();
       assert(await setup.locator('.card.accent-amber').isVisible());
+      if(process.env.SH4U_SCREEN)await page.screenshot({path:process.env.TEMP+'/sh18-selected-'+width+'.png'});
       assert.equal(model.board.blocks.length,0);
     }
     if(['room','entities','scenes'].includes(type)){

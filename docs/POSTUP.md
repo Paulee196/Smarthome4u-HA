@@ -3,8 +3,22 @@
 Zdroj pravdy o stavu projektu. Aktualizuje se po každé dokončené části, aby se
 dalo navázat z jakéhokoliv počítače.
 
-**Poslední aktualizace:** 17. 12. 2026
-**Aktuální verze v kódu:** 0.20.17
+**Poslední aktualizace:** 18. 12. 2026
+**Aktuální verze v kódu:** 0.20.18
+
+## Výběr zařízení a rozlišení karet 0.20.18
+
+- [x] Výběr před nastavením názvu, kombinace hledání, místnosti a typu.
+  Přidání používá stabilní referenci z modelu HA. Výběr nic nespouští.
+- [x] Stav zapnutí má i tvarový indikátor, čidla barevnou hodnotu s jednotkou.
+  Přidané rozpoznávání jednotek nemění podporované akce zařízení.
+- [x] Chrome s lokálním modelem, scénáře v scripts/check_catalog.cjs
+  a scripts/check_picker.cjs. Včetně změny výběru, náhledu názvu,
+  stránkování a vyhledání poslední z 188 položek.
+- [ ] Ověření nové verze po nasazení na fyzickém telefonu a v živém HA.
+  Při přípravě byla na serveru ověřena verze 0.20.17.
+- [ ] Python testy Home Assistantu na Linuxu. Na místním Windows se nepodařilo
+  sestavit závislost ciso8601. V backendu se mění pouze číslo verze.
 
 ## Úpravy po UX auditu 0.20.16
 

@@ -662,6 +662,19 @@ export const t = {
 
   picker: {
     title: "Vyberte zařízení",
+    rooms: "Místnost",
+    types: "Typ zařízení",
+    findDevice: "Hledat zařízení",
+    results: count => "Nalezeno " + count,
+    clear: "Zrušit filtry",
+    noDevices: "Na této ploše zatím není k výběru žádné zařízení. Zkontrolujte viditelnost zařízení v nastavení.",
+    choose: "Vybrat",
+    selected: "Vybráno",
+    sensorTypes: {
+      voltage: "Napětí", current: "Proud", energy: "Energie", power: "Příkon",
+      humidity: "Vlhkost", temperature: "Teplota", battery: "Baterie", illuminance: "Osvětlení",
+      motion: "Pohyb", door: "Dveře", window: "Okno", water: "Voda",
+    },
     search: "Začněte psát název nebo místnost…",
     nothing: "Nic takového jsme nenašli.",
     more: (pocet) => `A dalších ${pocet}. Upřesněte hledání.`,

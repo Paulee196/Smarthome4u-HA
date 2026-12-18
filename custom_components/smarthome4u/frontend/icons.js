@@ -118,15 +118,15 @@ export function icon(name, className = "icon") {
 
 /** Vybere ikonu pro entitu podle schopnosti a device_class. */
 function glyphFor(entity) {
-  const kind = entity.capability?.kind;
+  const kind = entity.capability?.kind || entity.domain || entity.id?.split(".")[0];
   const byClass = BY_DEVICE_CLASS[entity.deviceClass || entity.attributes?.device_class];
   if (kind === "sensor" || kind === "binary_sensor") {
-    const unit = entity.attributes?.unit_of_measurement;
-    return byClass || ({ V: "voltage", A: "current", W: "power", kWh: "energy" })[unit] || "sensor";
+    const unit = entity.attributes?.unit_of_measurement || entity.capability?.unit;
+    return byClass || ({ V: "voltage", mV: "voltage", A: "current", mA: "current", W: "power", kW: "power", Wh: "energy", kWh: "energy", "°C": "temperature", "°F": "temperature", lx: "illuminance" })[unit] || "sensor";
   }
   // These hints affect the drawing only, never the action sent to HA.
   if (kind === "switch") {
-    if (!entity.overridden && entity.capability.fromLight) return "light";
+    if (!entity.overridden && entity.capability?.fromLight) return "light";
     const name = entity.name?.trim().toLowerCase();
     if (name === "pračka" || name === "washer") return "washer";
     if (name === "sušička" || name === "dryer") return "dryer";

@@ -135,6 +135,7 @@ export function renderEasy(root, ctx, roomsOnly = false) {
     } });
     let pending = false;
     const row = h("div", { class: "easy-device accent-" + deviceAccent(e) }, [detail, action]);
+    row.dataset.kind = kind(e);
     function paint() {
       const state = describeState(e);
       const unknown = e.available && e.state === "unknown";

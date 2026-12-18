@@ -325,7 +325,10 @@ export function card(entity, volby = {}) {
       .join(" ");
   }
 
-  const root = h("div", { class: trida("off", entity.size) }, children);
+  const root = h("div", { class: trida("off", entity.size), dataset: {
+    kind: entity.capability?.fromLight && !entity.overridden ? "light" : kind || entity.domain,
+    toggle: ["switch", "light", "fan"].includes(kind) ? "yes" : "no",
+  } }, children);
 
   function paint(next) {
     current = next;
