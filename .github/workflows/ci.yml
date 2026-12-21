@@ -2,7 +2,7 @@ name: Kontrola
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   workflow_call:
   pull_request:
   workflow_dispatch:
