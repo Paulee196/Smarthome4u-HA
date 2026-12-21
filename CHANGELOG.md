@@ -4,6 +4,10 @@ Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
 ## [0.20.19]
 
+Při aktualizaci z 0.19.16 získáte také nový výběr zařízení podle místnosti
+a typu, přehlednější zobrazení čidel, úpravy velikosti karet na mobilu
+a nastavení akcí pro klepnutí, dvojklepnutí a podržení.
+
 - Nadstavba respektuje oprávnění HA ke čtení i ovládání zařízení. Služby dostávají identitu přihlášeného uživatele.
 - Výchozí účet upravuje vlastní plochu. Roli technika je třeba přidělit znovu. Zásahy do konfigurace navíc vyžadují správce HA.
 - Obrázek půdorysu se načítá po přihlášení. Po aktualizaci restartujte HA.

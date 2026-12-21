@@ -6,6 +6,12 @@ dalo navázat z jakéhokoliv počítače.
 **Poslední aktualizace:** 21. 12. 2026
 **Aktuální verze v kódu:** 0.20.19
 
+## Dokončení práce na verzi
+
+Před označením práce za hotovou ověřte shodu verze na main, posledního
+stabilního vydání na GitHubu a manifestu v archivu pro HACS. Postup je
+v CLAUDE.md v části „Po každé změně“.
+
 ## Oprávnění a vydávání 0.20.19
 
 - [x] Čtení i ovládání podle účtu HA, omezené výchozí role a přihlášené načítání půdorysu.
