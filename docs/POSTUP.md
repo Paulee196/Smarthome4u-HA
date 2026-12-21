@@ -3,8 +3,49 @@
 Zdroj pravdy o stavu projektu. Aktualizuje se po každé dokončené části, aby se
 dalo navázat z jakéhokoliv počítače.
 
-**Poslední aktualizace:** 3. 11. 2026
-**Aktuální verze v kódu:** 0.19.16
+**Poslední aktualizace:** 21. 12. 2026
+**Aktuální verze v kódu:** 0.20.19
+
+## Oprávnění a vydávání 0.20.19
+
+- [x] Čtení i ovládání podle účtu HA, omezené výchozí role a přihlášené načítání půdorysu.
+- [x] Testy přístupu k entitám, službám a správě domácnosti.
+- [x] Hlavní větev přijímá změny přes pull request po šesti kontrolách. Značku verze vytváří správce z aktuálního main. Vydání znovu spustí testy.
+- [x] Před otevřením cizí větve v editoru nebo AI nástroji zkontrolujte na GitHubu změny v pokynech, konfiguraci editorů, skriptech a workflows. Automatická kontrola pokrývá vybrané cesty a instalační skripty.
+
+
+## Výběr zařízení a rozlišení karet 0.20.18
+
+- [x] Výběr před nastavením názvu, kombinace hledání, místnosti a typu.
+  Přidání používá stabilní referenci z modelu HA. Výběr nic nespouští.
+- [x] Stav zapnutí má i tvarový indikátor, čidla barevnou hodnotu s jednotkou.
+  Přidané rozpoznávání jednotek nemění podporované akce zařízení.
+- [x] Chrome s lokálním modelem, scénáře v scripts/check_catalog.cjs
+  a scripts/check_picker.cjs. Včetně změny výběru, náhledu názvu,
+  stránkování a vyhledání poslední z 188 položek.
+- [ ] Ověření nové verze po nasazení na fyzickém telefonu a v živém HA.
+  Při přípravě byla na serveru ověřena verze 0.20.17.
+- [ ] Python testy Home Assistantu na Linuxu. Na místním Windows se nepodařilo
+  sestavit závislost ciso8601. V backendu se mění pouze číslo verze.
+
+## Úpravy po UX auditu 0.20.16
+
+Audit: `Desktop\Claude\audit-smarthome4u-panel-2026-12-17.md`.
+
+- [x] Stav domu a hromadné zhasnutí bez obrazovek `browser_mod`; odkaz
+  „Není to světlo?“ do Nastavení / Co je světlo pro technika.
+- [x] Názvy entit z `friendly_name`, název zařízení bez opakovaného slova.
+- [x] Detail místnosti po skupinách, nedostupné sbalené; náhled místností
+  na ploše bez nedostupných.
+- [x] Realtime: REST dotaz jen pro zobrazené entity, hromadně nejvýš 1× za s (0.20.17).
+- [x] Paměť seznamů 60 s, hláška při načítání delším než 5 s.
+- [x] Systémové integrace zvlášť a bez mazání; podtitul zařízení = integrace.
+- [x] Přepínač automatizace, české formátování čísel, kontrast, přepínače.
+- [x] Frontendové testy (8 skriptů) prošly lokálně.
+- [ ] Backend testy (pytest s HA) spustit v CI.
+- [x] 0.20.16 ověřena v živé instalaci 17. 12. 2026.
+- [ ] Zjistit, proč `/integrations` v živé instalaci trvalo 30-40 s
+  (kód endpointu je rychlý, podezření na vytíženou smyčku HA).
 
 ## Jediné přidání prvku v editoru 0.19.16
 

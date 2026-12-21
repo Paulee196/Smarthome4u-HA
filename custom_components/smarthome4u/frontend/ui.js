@@ -24,6 +24,14 @@ function shell() {
   return host?.querySelector(".shell") || host;
 }
 
+export function moreInfo(entity) {
+  if (!entity?.id) return;
+  closeDialog();
+  shell()?.dispatchEvent(new window.CustomEvent("hass-more-info", {
+    detail: { entityId: entity.id }, bubbles: true, composed: true,
+  }));
+}
+
 /** Vytvoří prvek. children může být text, prvek nebo pole. */
 export function h(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -92,11 +100,18 @@ export function emptyState(text) {
   return h("p", { class: "muted", text });
 }
 
+const POMALE_NACITANI_MS = 5000;
+
 export function loadingState(text) {
-  return h("div", { class: "loading-state", role: "status" }, [
+  const slow = h("span", { class: "loading-state__slow", text: t.startup.slow, hidden: true });
+  const node = h("div", { class: "loading-state", role: "status" }, [
     h("span", { class: "loading-state__spinner", "aria-hidden": "true" }),
     h("span", { text }),
+    slow,
   ]);
+  // Bez vysvětlení vypadá dlouhé kolečko jako zamrzlá aplikace.
+  setTimeout(() => { if (node.isConnected) slow.hidden = false; }, POMALE_NACITANI_MS);
+  return node;
 }
 
 /* ------------------------------------------------------------------ */
@@ -124,7 +139,7 @@ export function toast(message, isError = false) {
 let openDialog = null;
 
 /** Otevře panel. Na telefonu zespodu, na desktopu uprostřed. */
-export function dialog(title, content, footer = null) {
+export function dialog(title, content, footer = null, onClose = null) {
   closeDialog();
 
   const panel = h("div", { class: "dialog", role: "dialog", "aria-modal": "true" }, [
@@ -155,7 +170,7 @@ export function dialog(title, content, footer = null) {
 
   shell().append(backdrop);
   shell().classList.add("no-scroll");
-  openDialog = backdrop;
+  openDialog = { backdrop, onClose, opener: host?.activeElement };
 
   const focusable = panel.querySelector("input, select, button");
   if (focusable) focusable.focus();
@@ -165,9 +180,12 @@ export function dialog(title, content, footer = null) {
 
 export function closeDialog() {
   if (!openDialog) return;
-  openDialog.remove();
+  const { backdrop, onClose, opener } = openDialog;
   openDialog = null;
+  backdrop.remove();
   shell()?.classList.remove("no-scroll");
+  if (opener?.isConnected) opener.focus?.({ preventScroll: true });
+  onClose?.();
 }
 
 /* ------------------------------------------------------------------ */

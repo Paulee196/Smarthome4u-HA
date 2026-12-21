@@ -18,6 +18,7 @@ import {
   dialog,
   emptyState,
   field,
+  loadingState,
   selectInput,
   textInput,
   toast,
@@ -26,7 +27,7 @@ import {
 export async function renderSettings(root, ctx) {
   const jeSpravce = ctx.model?.user?.role === "admin";
   const jeTechnik = ctx.model?.user?.role === "technician";
-  const muzeNastavovat = jeSpravce || jeTechnik;
+  const muzeNastavovat = jeSpravce || (jeTechnik && ctx.model?.user?.haAdmin !== false);
 
   root.append(karta(t.settings.account, "settings", [
     h("p", { class: "lead", text: ctx.model?.user?.name || t.settings.unknownUser }),
@@ -47,17 +48,23 @@ export async function renderSettings(root, ctx) {
   // Vzhled si volí každý sám, i kdo není správce.
   root.append(sekceMotiv());
 
+  // Bez ukazatele vypadá pomalé načtení jako Nastavení, kde nic dalšího není.
+  const nacitani = loadingState(t.settings.loading);
+  root.append(nacitani);
   let nastaveni;
   try {
     nastaveni = await api.settings();
   } catch (error) {
+    nacitani.remove();
     root.append(emptyState(error.message));
     return;
   }
+  nacitani.remove();
+  if (!root.isConnected) return;
 
   root.append(sekceDashboard(ctx, nastaveni));
-  if (!muzeNastavovat) return;
   root.append(sekceVzhled(ctx, nastaveni));
+  if (!muzeNastavovat) return;
   if (!ctx.jeTechnik) return;
   root.append(sekceSvetla(ctx, nastaveni));
   if (jeSpravce) {
@@ -80,6 +87,7 @@ function karta(nadpis, glyf, obsah) {
 function prepinac(popis, hodnota, onChange, napoveda) {
   const vstup = h("input", { class: "switch", type: "checkbox" });
   vstup.checked = Boolean(hodnota);
+  if (popis === t.settings.kiosk) vstup.id = "kiosk-switch";
   vstup.addEventListener("change", async () => {
     if (await onChange(vstup.checked) === false) vstup.checked = !vstup.checked;
   });
@@ -390,7 +398,7 @@ function sekceRole(nastaveni) {
     const vyber = selectInput([
       { value: "user", label: t.settings.roleUser },
       { value: "technician", label: t.settings.roleTechnician },
-    ], nastaveni.roles?.[user.id] || "technician");
+    ], nastaveni.roles?.[user.id] || "user");
     obsah.push(field(user.name || t.settings.unknownUser, vyber));
     obsah.push(button(t.action.save, async () => {
       try {

@@ -19,6 +19,8 @@ export function editAppearance(title, current, save, config = {}) {
   const color = selectInput(options(COLORS, t.editor.colors), current.color || "default");
   const size = selectInput(options(SIZES, t.editor.sizes), current.size || "m");
 
+  if (config.onSizeChange) size.addEventListener("change", config.onSizeChange);
+
   const fields = [
     field(t.editor.label, name),
     h("p", { class: "muted", text: t.editor.labelHint }),
@@ -29,18 +31,19 @@ export function editAppearance(title, current, save, config = {}) {
   if (config.extra) fields.push(config.extra);
   fields.push(h("div", { class: "row" }, [
     button(t.action.cancel, closeDialog, "button--ghost"),
-    button(t.action.save, () => {
-      const next = {
-        label: name.value.trim(),
-        icon: glyph.value,
-        color: color.value,
-        size: size.value,
-      };
-      closeDialog();
-      save(next);
-    }),
+    h("button", { class: "button", type: "submit", text: t.action.save }),
   ]));
-  dialog(title, h("div", { class: "stack appearance-editor" }, fields));
+  dialog(title, h("form", { class: "stack appearance-editor", onsubmit: event => {
+    event.preventDefault();
+    const next = {
+      label: name.value.trim(),
+      icon: glyph.value,
+      color: color.value,
+      size: size.value,
+    };
+    closeDialog();
+    save(next);
+  } }, fields));
 }
 
 export function editBlockAppearance(block, save, types = []) {

@@ -8,7 +8,7 @@
 import { api } from "./api.js";
 import { t } from "./i18n.js";
 import { card } from "./controls.js";
-import { icon } from "./icons.js";
+import { renderEasy } from "./easy.js";
 import {
   h,
   button,
@@ -25,7 +25,6 @@ import {
 } from "./ui.js";
 
 export function renderRooms(root, ctx) {
-  const model = ctx.model;
 
   if (ctx.jeTechnik) {
     root.append(
@@ -35,53 +34,7 @@ export function renderRooms(root, ctx) {
     );
   }
 
-  const souhrny = model.roomSummaries || [];
-  if (!souhrny.length) {
-    root.append(emptyState(t.rooms.empty));
-    return;
-  }
-
-  const mrizka = h("div", { class: "cards cards--rooms" });
-  for (const souhrn of souhrny) {
-    mrizka.append(kartaMistnosti(souhrn, ctx));
-  }
-  root.append(mrizka);
-}
-
-/** Karta místnosti: název, kolik svítí, teplota. Nic víc. */
-function kartaMistnosti(souhrn, ctx) {
-  const popisky = [];
-
-  popisky.push(
-    souhrn.lightsOn
-      ? t.rooms.lightsOn(souhrn.lightsOn)
-      : t.rooms.nothingOn,
-  );
-  if (souhrn.temperature !== null && souhrn.temperature !== undefined) {
-    popisky.push(`${souhrn.temperature} °C`);
-  }
-
-  return h(
-    "button",
-    {
-      class: `card card--room${souhrn.alert ? " card--alert" : ""}${
-        souhrn.lightsOn ? " card--on" : ""
-      }`,
-      type: "button",
-      "aria-label": `${souhrn.name || t.rooms.unassigned}, ${t.rooms.openRoom}`,
-      onclick: () => openRoomDetail(souhrn, ctx),
-    },
-    [
-      h("span", { class: "card__icon" }, icon("rooms")),
-      h("span", {
-        class: "card__name",
-        text: souhrn.name || t.rooms.unassigned,
-      }),
-      h("span", { class: "card__state", text: popisky.join(" · ") }),
-      souhrn.floorName &&
-        h("span", { class: "card__floor", text: souhrn.floorName }),
-    ],
-  );
+  renderEasy(root, ctx, true);
 }
 
 /** Detail místnosti. Teprve tady jsou jednotlivá zařízení. */

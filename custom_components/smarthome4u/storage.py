@@ -167,7 +167,7 @@ class Settings:
                 (PRESET_TUYA, "Chytrá domácnost"),
                 (PRESET_HOME, "Domov"),
                 (PRESET_PUDORYS, "Půdorys"),
-                (PRESET_PREHLED, "Přehled HA"),
+                (PRESET_PREHLED, "Přehled zařízení"),
             )] if legacy else [self._overview()]
         )
         if not legacy:
@@ -312,7 +312,7 @@ class Settings:
             return [item for item in self.dashboards if not item.get("ownerId")
                     or item.get("ownerId") == user_id or item["id"] == assigned]
         default = assigned if assigned in self.dashboard_ids() else (
-            self.dashboards[0]["id"] if self.dashboards else "")
+            next((item["id"] for item in self.dashboards if not item.get("ownerId")), ""))
         return [item for item in self.dashboards
                 if item["id"] == default or item.get("ownerId") == user_id]
 
@@ -499,27 +499,18 @@ class Settings:
         await self.save()
 
     def role(self, user_id: str | None, je_ha_admin: bool) -> str:
-        """Vrátí roli pro dané přihlášení.
-
-        Správce je právě jeden účet. Ostatní mají výchozí plný přístup,
-        pokud je správce výslovně neomezil na základní ovládání.
-        Dokud správce není určený, rozhoduje oprávnění z Home Assistantu -
-        jinak by po instalaci nešlo nic nastavit.
-        """
-        spravce = self.data.get("adminUserId")
-        if spravce is None:
-            return "admin" if je_ha_admin else "technician"
-        if user_id == spravce:
+        """Grant elevated access only explicitly and recheck HA ownership."""
+        owner = self.data.get("adminUserId")
+        if je_ha_admin and (owner is None or user_id == owner):
             return "admin"
-        return self.data.get("roles", {}).get(user_id, "technician")
+        if user_id and self.data.get("roles", {}).get(user_id) == "technician":
+            return "technician"
+        return "user"
 
     async def set_role(self, user_id: str, role: str) -> None:
-        if role == "technician":
-            self.data.setdefault("roles", {}).pop(user_id, None)
-        elif role == "user":
-            self.data.setdefault("roles", {})[user_id] = role
-        else:
+        if role not in ("technician", "user"):
             raise ValueError(role)
+        self.data.setdefault("roles", {})[user_id] = role
         await self.save()
 
     def presentation(self, user_id: str, role: str):

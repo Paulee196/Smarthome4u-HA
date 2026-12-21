@@ -8,6 +8,7 @@
  */
 
 const PATHS = {
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
   /* Navigace */
   home: "M3 10.6 12 3.5l9 7.1V20a1 1 0 0 1-1 1h-4.5v-6.5h-7V21H4a1 1 0 0 1-1-1z",
   rooms: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
@@ -40,6 +41,14 @@ const PATHS = {
   script: "M6.5 3h8l3.5 3.5V21h-11zM9.5 10h5M9.5 14h5M9.5 18h3",
   person: "M12 3.5a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM5 21v-1.6a5.4 5.4 0 0 1 5.4-5.4h3.2a5.4 5.4 0 0 1 5.4 5.4V21",
 
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2",
+  group: "M3 4h7v7H3zM14 4h7v7h-7zM3 15h18v5H3z",
+  plan: "M3 3h18v18H3zM11 3v7H3M11 21v-6m5-5h5",
+  washer: "M4 2h16v20H4zM4 7h16M7 4.5h2M17 14a5 5 0 1 1-10 0 5 5 0 1 1 10 0M7 14q2-2 5 0t5 0",
+  dryer: "M4 2h16v20H4zM4 7h16M7 4.5h2M17 14a5 5 0 1 1-10 0 5 5 0 1 1 10 0M11 16q-2-2 0-4m3 4q-2-2 0-4",
+  voltage: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 8l4 9 4-9",
+  current: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 16l4-9 4 9M10 13h4",
+  energy: "M3 3v18h18M8 16v-4m5 4V5m5 11V9",
   /* Senzory */
   temperature: "M14 14.3V5.5a2 2 0 1 0-4 0v8.8a4 4 0 1 0 4 0z",
   humidity: "M12 3.5s6 6.4 6 10.3a6 6 0 0 1-12 0C6 9.9 12 3.5 12 3.5z",
@@ -83,7 +92,9 @@ const BY_DEVICE_CLASS = {
   humidity: "humidity",
   illuminance: "illuminance",
   power: "power",
-  energy: "power",
+  energy: "energy",
+  voltage: "voltage",
+  current: "current",
   outlet: "switch",
 };
 
@@ -106,14 +117,33 @@ export function icon(name, className = "icon") {
 }
 
 /** Vybere ikonu pro entitu podle schopnosti a device_class. */
-export function iconFor(entity, className) {
-  const kind = entity.capability?.kind;
-  const byClass = BY_DEVICE_CLASS[entity.deviceClass];
-
+function glyphFor(entity) {
+  const kind = entity.capability?.kind || entity.domain || entity.id?.split(".")[0];
+  const byClass = BY_DEVICE_CLASS[entity.deviceClass || entity.attributes?.device_class];
   if (kind === "sensor" || kind === "binary_sensor") {
-    return icon(byClass || "sensor", className);
+    const unit = entity.attributes?.unit_of_measurement || entity.capability?.unit;
+    return byClass || ({ V: "voltage", mV: "voltage", A: "current", mA: "current", W: "power", kW: "power", Wh: "energy", kWh: "energy", "°C": "temperature", "°F": "temperature", lx: "illuminance" })[unit] || "sensor";
   }
-  if (kind === "switch" && byClass) return icon(byClass, className);
+  // These hints affect the drawing only, never the action sent to HA.
+  if (kind === "switch") {
+    if (!entity.overridden && entity.capability?.fromLight) return "light";
+    const name = entity.name?.trim().toLowerCase();
+    if (name === "pračka" || name === "washer") return "washer";
+    if (name === "sušička" || name === "dryer") return "dryer";
+    if (byClass) return byClass;
+  }
+  return PATHS[kind] ? kind : "sensor";
+}
 
-  return icon(PATHS[kind] ? kind : "sensor", className);
+export function deviceAccent(entity) {
+  const glyph = glyphFor(entity);
+  if (["light", "illuminance", "power", "energy"].includes(glyph)) return "amber";
+  if (["temperature", "climate", "smoke", "security", "lock", "door", "window"].includes(glyph)) return "rose";
+  if (["media_player", "camera", "scene", "script", "automation", "button", "dryer"].includes(glyph)) return "violet";
+  if (["switch", "fan", "cover", "battery", "motion", "current"].includes(glyph)) return "mint";
+  return "blue";
+}
+
+export function iconFor(entity, className) {
+  return icon(glyphFor(entity), className);
 }

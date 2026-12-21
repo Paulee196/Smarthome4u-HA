@@ -334,9 +334,12 @@ async def test_upravy_automatickych_mistnosti_se_ulozi(
               "roomView": "focus",
               "roomLayouts": {"room-a": {
                   "title": "Obývák", "cols": 2, "fontSize": 24, "order": 0,
+                  "widthPct": 35, "heightPx": 270,
                   "entities": ["light.test"], "excluded": [],
                   "sizes": {"light.test": "xl"},
-                  "tileStyles": {"light.test": {"label": "Strop", "color": "blue"}},
+                  "tileStyles": {"light.test": {"label": "Strop", "color": "blue", "widthPct": 37, "heightPx": 195,
+                                               "tapAction": "toggle", "doubleTapAction": "more-info",
+                                               "holdAction": "none"}},
               }}}]
     response = await client.post("/api/smarthome4u/dashboard", json={
         "preset": "overview", "columns": 2, "blocks": board,
@@ -349,6 +352,14 @@ async def test_upravy_automatickych_mistnosti_se_ulozi(
     assert layout["sizes"] == {"entity:light.test": "xl"}
     assert layout["title"] == "Obývák"
     assert layout["cols"] == 2
+    assert layout["tileStyles"]["entity:light.test"]["widthPct"] == 37
+    assert layout["tileStyles"]["entity:light.test"]["heightPx"] == 195
+    style = layout["tileStyles"]["entity:light.test"]
+    assert style["tapAction"] == "toggle"
+    assert style["doubleTapAction"] == "more-info"
+    assert style["holdAction"] == "none"
+    assert layout["widthPct"] == 35
+    assert layout["heightPx"] == 270
     assert layout["fontSize"] == 24
     assert layout["order"] == 0
 
@@ -545,7 +556,10 @@ async def test_pudorys(
     assert odpoved.status == 200
 
     plan = await (await client.get("/api/smarthome4u/floorplan")).json()
-    assert plan["image"].endswith(".png")
+    assert plan["image"] == "/api/smarthome4u/floorplan/image"
+    image_response = await client.get(plan["image"])
+    assert (await image_response.json())["data"] == obrazek
+    assert "no-store" in image_response.headers["Cache-Control"]
     assert plan["points"][0]["x"] == 25
 
     room = ar.async_get(hass).async_create("Obývák")
@@ -1271,3 +1285,16 @@ async def test_migrace_dozene_reference_po_startu(
     client = await hass_client()
     model = await (await client.get("/api/smarthome4u/model")).json()
     assert [e["id"] for e in model["favorites"]] == ["light.jina"]
+
+
+async def test_floorplan_requires_login(
+    hass: HomeAssistant, frontend_je_pripraveny, hass_client_no_auth
+) -> None:
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="Smarthome4u", unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_client_no_auth()
+    response = await client.get("/api/smarthome4u/floorplan/image")
+    assert response.status == 401

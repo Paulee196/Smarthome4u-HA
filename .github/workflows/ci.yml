@@ -2,19 +2,51 @@ name: Kontrola
 
 on:
   push:
+    branches: [main]
+  workflow_call:
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 # Každý krok, který může selhat, vypíše konec svého výstupu jako anotaci.
 # Bez toho je z venku vidět jen návratový kód a chyba se nedá dohledat.
 
 jobs:
+  policy:
+    name: Repository policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check editor hooks and install scripts
+        run: |
+          python -I - <<'PY'
+          import json, pathlib, subprocess
+          blocked = {".claude", ".cursor", ".gemini", ".codex", ".vscode", ".idea",
+                     ".devcontainer", ".mcp.json", ".gitmodules", ".husky", ".npmrc",
+                     ".envrc", ".githooks", "agents.md", "claude.local.md"}
+          for path in subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0"):
+              parts = pathlib.PurePosixPath(path.lower()).parts
+              if blocked.intersection(parts) or path.lower().endswith((".code-workspace", ".github/setup.js")):
+                  raise SystemExit(f"Review required for startup configuration {path!r}")
+              if parts and parts[-1] == "package.json":
+                  scripts = json.loads(pathlib.Path(path).read_text()).get("scripts", {})
+                  if set(scripts) & {"preinstall", "install", "postinstall", "prepare", "preprepare", "postprepare"}:
+                      raise SystemExit("Package lifecycle scripts are disabled")
+          PY
+
   frontend:
+    needs: policy
     name: Frontend a popisky
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: Syntaxe JavaScriptu
@@ -27,33 +59,39 @@ jobs:
       - name: Přesun mezi sekcemi
         run: node scripts/check_dashboard_transfer.mjs
       - name: Testovací DOM
-        run: npm ci --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Karty a ovládání
         run: node scripts/check_card_controls.mjs
       - name: Přidání prvku v editoru
         run: node scripts/check_editor_add.mjs
 
   hassfest:
+    needs: policy
     name: Manifest integrace
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: home-assistant/actions/hassfest@master
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Hassfest
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/github/workspace:ro" ghcr.io/home-assistant/hassfest@sha256:26397c976eabb4f614cb11359c84afab05eb17c53b633a0ef4a891e00c5fdc94
 
   backend:
+    needs: policy
     name: Backend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          python-version: "3.13"
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
 
       - name: Instalace Home Assistantu
         run: |
-          python -m pip install --upgrade pip
-          if ! pip install homeassistant ruff > /tmp/log 2>&1; then
+          if ! pip install -r .github/backend/requirements.txt > /tmp/log 2>&1; then
             echo "::error::Instalace selhala: $(tail -c 900 /tmp/log | tr '\n' ' ')"
             cat /tmp/log
             exit 1
@@ -93,19 +131,21 @@ jobs:
         run: ruff check --select E9,F,B --output-format=github custom_components/smarthome4u
 
   tests:
+    needs: policy
     name: Testy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          python-version: "3.13"
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
 
       - name: Instalace testovacího prostředí
         run: |
-          python -m pip install --upgrade pip
-          if ! pip install pytest-homeassistant-custom-component pytest-github-actions-annotate-failures > /tmp/log 2>&1; then
+          if ! pip install -r .github/tests/requirements.txt > /tmp/log 2>&1; then
             echo "::error::Instalace testů selhala: $(tail -c 900 /tmp/log | tr '\n' ' ')"
             cat /tmp/log
             exit 1
@@ -122,10 +162,13 @@ jobs:
           cat /tmp/log
 
   versions:
+    needs: policy
     name: Shoda verzí
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Manifest, const a UI musí mít stejnou verzi
         run: |

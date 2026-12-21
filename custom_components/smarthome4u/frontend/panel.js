@@ -12,10 +12,37 @@
 import { setAuth, api } from "./api.js";
 import { ucinnyMotiv, UDALOST as MOTIV_ZMENEN } from "./theme.js";
 import { setHost } from "./ui.js";
-import { mount, applyIncoming } from "./app.js";
+import { mount, applyIncoming, isShown } from "./app.js";
+import { t } from "./i18n.js";
+import { APP_VERSION } from "./version.js";
 
-const BASE = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
 const BATCH_MS = 200;
+// Senzory výkonu se mění několikrát za vteřinu. Změny posíláme hromadně, nejvýš jednou za vteřinu.
+const MIN_GAP_MS = 1000;
+const STYLE_FILES = ["tokens.css", "style.css"];
+const STYLE_TIMEOUT_MS = 6000;
+let panelStyles;
+
+async function fetchStyles(cache) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), STYLE_TIMEOUT_MS);
+  try {
+    return await Promise.all(STYLE_FILES.map(async (file) => {
+      const response = await fetch(new URL(file, import.meta.url), {
+        cache, signal: controller.signal,
+      });
+      if (!response.ok || !/^text\/css\b/i.test(response.headers.get("content-type") || "")) {
+        throw new Error(`${file}: HTTP ${response.status}`);
+      }
+      const css = await response.text();
+      if (!css.includes(":host")) throw new Error(`${file}: unexpected stylesheet`);
+      return css;
+    }));
+  } finally {
+    clearTimeout(timeout);
+    controller.abort();
+  }
+}
 
 class Smarthome4uPanel extends HTMLElement {
   constructor() {
@@ -23,9 +50,18 @@ class Smarthome4uPanel extends HTMLElement {
     this._ready = false;
     this._pending = new Set();
     this._timer = null;
+    this._lastFlush = 0;
     this._unsubscribe = null;
     this._unsubscribeLayout = null;
     this._kioskRequest = 0;
+    this._refreshKiosk = () => {
+      if (this._ready && this.isConnected && !document.hidden) this._uplatnitKiosk();
+    };
+    this._changeKiosk = event => {
+      if (typeof event.detail?.kiosk !== "boolean") return this._refreshKiosk();
+      ++this._kioskRequest;
+      this._setKiosk(event.detail.kiosk);
+    };
   }
 
   set hass(hass) {
@@ -45,22 +81,7 @@ class Smarthome4uPanel extends HTMLElement {
     );
 
     if (this._ready) this._uplatnitMotiv();
-
-    if (!this._ready) {
-      this._ready = true;
-      // Panel žije uvnitř Home Assistanta. Když se nám něco nepovede,
-      // nesmí to vzít s sebou celou stránku.
-      try {
-        this._build();
-      } catch (error) {
-        console.error("[Smarthome4u] Rozhraní se nepodařilo postavit:", error);
-      }
-      try {
-        this._subscribe();
-      } catch (error) {
-        console.warn("[Smarthome4u] Živé změny stavů nejedou:", error);
-      }
-    }
+    else if (this.isConnected && !this.shadowRoot) this._boot();
   }
 
   get hass() {
@@ -68,6 +89,11 @@ class Smarthome4uPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    ++this._kioskRequest;
+    document.removeEventListener("visibilitychange", this._refreshKiosk);
+    window.removeEventListener("pageshow", this._refreshKiosk);
+    window.removeEventListener("online", this._refreshKiosk);
+    window.removeEventListener("sh4u-kiosk-changed", this._changeKiosk);
     if (this._unsubscribe) {
       Promise.resolve(this._unsubscribe)
         .then((off) => typeof off === "function" && off())
@@ -81,6 +107,8 @@ class Smarthome4uPanel extends HTMLElement {
       this._unsubscribeLayout = null;
     }
     clearTimeout(this._timer);
+    this._timer = null;
+    this._pending.clear();
     clearInterval(this._clockTimer);
     this._clockTimer = null;
 
@@ -91,21 +119,72 @@ class Smarthome4uPanel extends HTMLElement {
   }
 
   connectedCallback() {
-    if (this._ready) this._startClock();
+    document.addEventListener("visibilitychange", this._refreshKiosk);
+    window.addEventListener("pageshow", this._refreshKiosk);
+    window.addEventListener("online", this._refreshKiosk);
+    window.addEventListener("sh4u-kiosk-changed", this._changeKiosk);
+    if (this._ready) {
+      this._refreshKiosk();
+      this._startClock();
+      this._startSubscription();
+      this._naZmenu = () => this._zkontrolovat();
+      window.addEventListener("resize", this._naZmenu);
+    } else if (this._hass && (!this.shadowRoot || this._resumeBoot)) {
+      this._boot();
+    }
   }
 
-  /* ---------------------------------------------------------------- */
-
-  _build() {
-    const root = this.attachShadow({ mode: "open" });
-
-    for (const file of ["tokens.css", "style.css"]) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = `${BASE}/${file}`;
-      root.append(link);
+  async _boot() {
+    this._resumeBoot = false;
+    const root = this.shadowRoot || this.attachShadow({ mode: "open" });
+    const message = document.createElement("div");
+    message.style.cssText = "padding:24px;color:var(--primary-text-color);font:inherit";
+    message.setAttribute("role", "status");
+    message.textContent = t.startup.loading;
+    root.replaceChildren(message);
+    try {
+      panelStyles ||= fetchStyles("default").catch(() => fetchStyles("reload")).catch((error) => {
+        panelStyles = null;
+        throw error;
+      });
+      const cssFiles = await panelStyles;
+      if (!this.isConnected) {
+        this._resumeBoot = true;
+        return;
+      }
+      const styles = cssFiles.map((css) => {
+        const style = document.createElement("style");
+        style.textContent = css;
+        return style;
+      });
+      root.prepend(...styles);
+      if (styles.some((style) => !style.sheet)) throw new Error("Stylesheets were not applied");
+      this._build(root);
+      message.remove();
+      this._ready = true;
+      if (this.isConnected) this._startSubscription();
+    } catch (error) {
+      console.error("[Smarthome4u] Rozhraní se nepodařilo načíst:", error);
+      message.textContent = t.startup.failed + " ";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = t.startup.retry;
+      retry.addEventListener("click", () => this._boot(), { once: true });
+      message.append(retry);
+      root.replaceChildren(message);
     }
+  }
 
+  _startSubscription() {
+    if (this._unsubscribe) return;
+    try {
+      this._subscribe();
+    } catch (error) {
+      console.warn("[Smarthome4u] Živé změny stavů nejedou:", error);
+    }
+  }
+
+  _build(root) {
     const shell = document.createElement("div");
     shell.className = "shell";
     shell.innerHTML = `
@@ -113,6 +192,7 @@ class Smarthome4uPanel extends HTMLElement {
       <div class="main">
         <header class="header">
           <div class="header__left">
+            <button type="button" class="header__ha-menu" aria-label="Menu Home Assistant" title="Home Assistant">☰</button>
             <h1 class="header__title" id="view-title">Domů</h1>
           </div>
           <div class="header__center">
@@ -134,6 +214,9 @@ class Smarthome4uPanel extends HTMLElement {
       </div>
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     `;
+    shell.querySelector(".header__ha-menu").addEventListener("click", () => {
+      this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));
+    });
     root.append(shell);
 
     this._shell = shell;
@@ -145,17 +228,6 @@ class Smarthome4uPanel extends HTMLElement {
     window.addEventListener(MOTIV_ZMENEN, () => this._uplatnitMotiv());
 
     this._uplatnitKiosk();
-    window.addEventListener("sh4u-kiosk-changed", (event) => {
-      if (typeof event.detail?.kiosk === "boolean") {
-        ++this._kioskRequest;
-        this._kiosk = event.detail.kiosk;
-        this.classList.toggle("sh4u-kiosk", this._kiosk);
-        this._shell?.classList.toggle("shell--kiosk", this._kiosk);
-        if (!this._kiosk) this._nouzoveSrovnani(false);
-      }
-      this._uplatnitKiosk();
-    });
-
     // Zásuvka Home Assistantu se dosouvá se zpožděním. Než se dosune,
     // nemá smysl kontrolovat, jestli panel sedí.
     for (const za of [100, 400, 1200]) {
@@ -219,13 +291,17 @@ class Smarthome4uPanel extends HTMLElement {
     try {
       const nastaveni = await api.kiosk();
       if (request !== this._kioskRequest) return;
-      this._kiosk = nastaveni.kiosk !== false;
+      this._setKiosk(nastaveni.kiosk === true);
     } catch {
-      // Při chybě ponecháme poslední potvrzené nastavení.
-      if (request !== this._kioskRequest) return;
-      if (this._kiosk === undefined) return;
+      if (request === this._kioskRequest && this._kiosk === undefined) this._setKiosk(false);
     }
+  }
 
+  _setKiosk(enabled) {
+    this._kiosk = enabled;
+    const toggle = this.shadowRoot?.getElementById("kiosk-switch");
+    if (toggle) toggle.checked = enabled;
+    window.dispatchEvent(new CustomEvent("sh4u-kiosk-sync", { detail: { kiosk: enabled } }));
     this.classList.toggle("sh4u-kiosk", this._kiosk);
     this._shell?.classList.toggle("shell--kiosk", this._kiosk);
     if (!this._kiosk) this._nouzoveSrovnani(false);
@@ -290,16 +366,24 @@ class Smarthome4uPanel extends HTMLElement {
         if (!entityId) return;
         if (!event?.data?.old_state && event?.data?.new_state) {
           window.dispatchEvent(new Event("sh4u-structure-changed"));
+          return;
         }
+        // Senzory v domě se mění každou chvíli. Stahujeme jen to, co je vidět.
+        if (!isShown(entityId)) return;
 
         this._pending.add(entityId);
-        clearTimeout(this._timer);
-        this._timer = setTimeout(() => this._flush(), BATCH_MS);
+        if (this._timer) return;
+        const wait = Math.max(BATCH_MS, this._lastFlush + MIN_GAP_MS - Date.now());
+        this._timer = setTimeout(() => this._flush(), wait);
       } catch (error) {
         console.warn("[Smarthome4u] Změna stavu:", error);
       }
     }, "state_changed");
     this._unsubscribeLayout = connection.subscribeEvents((event) => {
+      if (event?.data?.preferences) {
+        if (event.data.user_id === this._hass?.user?.id) this._refreshKiosk();
+        return;
+      }
       window.dispatchEvent(new CustomEvent("sh4u-layout-changed", {
         detail: event?.data || {},
       }));
@@ -307,6 +391,8 @@ class Smarthome4uPanel extends HTMLElement {
   }
 
   async _flush() {
+    this._timer = null;
+    this._lastFlush = Date.now();
     const ids = [...this._pending];
     this._pending.clear();
     if (!ids.length) return;
@@ -320,6 +406,7 @@ class Smarthome4uPanel extends HTMLElement {
   }
 }
 
-if (!customElements.get("smarthome4u-panel")) {
-  customElements.define("smarthome4u-panel", Smarthome4uPanel);
+const componentName = `smarthome4u-panel-v${APP_VERSION.replaceAll(".", "-")}`;
+if (!customElements.get(componentName)) {
+  customElements.define(componentName, Smarthome4uPanel);
 }

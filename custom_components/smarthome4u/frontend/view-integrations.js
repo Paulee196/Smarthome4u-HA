@@ -139,18 +139,24 @@ export async function renderIntegrations(root, ctx) {
     );
   }
 
+  const own = data.configured.filter((entry) => !entry.system);
+  const system = data.configured.filter((entry) => entry.system);
   root.append(
     panel(
       t.integrations.configured,
-      data.configured.length
-        ? h(
-            "div",
-            { class: "stack" },
-            data.configured.map((entry) => entryRow(ctx, entry)),
-          )
+      own.length
+        ? h("div", { class: "stack" }, own.map((entry) => entryRow(ctx, entry)))
         : emptyState(t.integrations.empty),
     ),
   );
+  // Zálohy, analytika a podobné součásti nikdo nepřidával a mazat je nemá.
+  if (system.length) {
+    root.append(h("details", { class: "panel panel--details" }, [
+      h("summary", { class: "panel__title", text: t.integrations.systemParts(system.length) }),
+      h("p", { class: "muted", text: t.integrations.systemHint }),
+      h("div", { class: "stack" }, system.map((entry) => entryRow(ctx, entry, false))),
+    ]));
+  }
 }
 
 function panel(title, content) {
@@ -188,7 +194,7 @@ function discoveredRow(ctx, flow) {
   ]);
 }
 
-function entryRow(ctx, entry) {
+function entryRow(ctx, entry, removable = true) {
   const broken = entry.state && entry.state !== "loaded";
   const subtitle = broken
     ? t.integrations.problem
@@ -201,11 +207,12 @@ function entryRow(ctx, entry) {
         h("span", { class: "tile__name", text: entry.title || entry.name }),
         h("span", {
           class: `tile__state${broken ? " tile__state--alert" : ""}`,
-          text: `${entry.name} · ${subtitle}`,
+          text: [entry.title && entry.title !== entry.name ? entry.name : null, subtitle]
+            .filter(Boolean).join(" · "),
         }),
       ]),
     ]),
-    h("button", {
+    removable && h("button", {
       class: "tile__more tile__more--danger",
       type: "button",
       "aria-label": t.integrations.remove,

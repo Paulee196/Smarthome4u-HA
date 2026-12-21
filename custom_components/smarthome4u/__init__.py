@@ -30,14 +30,13 @@ from .const import (
     PANEL_URL,
     STATIC_URL,
     TAKEOVER_URL,
-    USER_DIR,
-    USER_URL,
     VERSION,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-WEBCOMPONENT = "smarthome4u-panel"
+# Custom elements cannot be redefined in a browser tab that has an older panel.
+WEBCOMPONENT = f"smarthome4u-panel-v{VERSION.replace('.', '-')}"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -141,6 +140,11 @@ async def _serve_files(hass: HomeAssistant, store: dict) -> bool:
 
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(folder), False)]
+            + [
+                StaticPathConfig(f"/smarthome4u-files/{version}/{file}", str(folder / file), False)
+                for version in ("0.19.21", "0.19.22", "0.19.23", "0.19.24")
+                for file in ("tokens.css", "style.css")
+            ]
         )
     except (ImportError, AttributeError):
         # Starší Home Assistant StaticPathConfig nezná.
@@ -154,20 +158,6 @@ async def _serve_files(hass: HomeAssistant, store: dict) -> bool:
             "Soubory rozhraní byly nejspíš zpřístupněné už dřív (%s). Pokračuji.",
             err,
         )
-
-    # Půdorys od uživatele leží mimo složku integrace, aby přežil aktualizaci.
-    uzivatelska = Path(hass.config.path(USER_DIR))
-    try:
-        await hass.async_add_executor_job(
-            lambda: uzivatelska.mkdir(parents=True, exist_ok=True)
-        )
-        from homeassistant.components.http import StaticPathConfig
-
-        await hass.http.async_register_static_paths(
-            [StaticPathConfig(USER_URL, str(uzivatelska), False)]
-        )
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("Vlastní soubory: %s. Půdorys se nemusí zobrazit.", err)
 
     store["static"] = True
     _LOGGER.debug("Soubory rozhraní se servírují z %s", STATIC_URL)

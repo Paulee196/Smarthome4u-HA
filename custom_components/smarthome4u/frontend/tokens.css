@@ -209,14 +209,14 @@
 
   --sh-text: #1c1f27;
   --sh-text-muted: #5d6676;
-  --sh-text-faint: #8b94a5;
+  --sh-text-faint: #636e80;
 
   /* Tyrkysová z webu je na bílé moc světlá pro text. Výplně ji drží,
      text a ikony berou tmavší odstín, aby vyšel kontrast. */
   --sh-accent: #00c4a7;
   --sh-accent-hover: #09e1c0;
   --sh-accent-text: #06231f;
-  --sh-accent-ink: #078a75;
+  --sh-accent-ink: #067562;
   --sh-accent-2: #5b5bff;
   --sh-accent-quiet: rgba(0, 196, 167, 0.14);
   --sh-accent-line: rgba(0, 196, 167, 0.5);
@@ -239,7 +239,7 @@
   --sh-error-quiet: rgba(214, 69, 69, 0.1);
   --sh-info: #2d7ff9;
   --sh-offline: #aab2c0;
-  --sh-offline-text: #6f7a90;
+  --sh-offline-text: #5f6a7f;
 
   --sh-on: #e8a800;
   --sh-on-text: #7a5a00;

@@ -54,6 +54,7 @@ async function poslat(method, path, payload) {
 }
 
 async function request(method, path, payload) {
+  if (method !== "GET" && path !== "entities/batch" && path !== "action") pamet.clear();
   let response;
   try {
     response = await poslat(method, path, payload);
@@ -116,14 +117,31 @@ function popisStavu(stav) {
 
 const enc = encodeURIComponent;
 
+/* Seznamy zařízení, integrací a hodnot se na velké instalaci skládají
+   i desítky vteřin a mezi dvěma klepnutími se skoro nemění. Krátce si je
+   pamatujeme; jakákoliv změna (POST) paměť zahodí. */
+const PAMET_MS = 60000;
+const pamet = new Map();
+
+function zapamatovane(path) {
+  const ulozene = pamet.get(path);
+  if (ulozene && Date.now() - ulozene.cas < PAMET_MS) return ulozene.slib;
+  const slib = request("GET", path).catch((error) => {
+    pamet.delete(path);
+    throw error;
+  });
+  pamet.set(path, { cas: Date.now(), slib });
+  return slib;
+}
+
 export const api = {
   model: (initial = false) => request("GET", initial ? "model?initial=1" : "model"),
   weather: () => request("GET", "weather"),
   section: (kind) => request("GET", `sections/${enc(kind)}`),
   entitiesBatch: (ids) => request("POST", "entities/batch", { ids }),
 
-  devices: () => request("GET", "devices"),
-  helpers: () => request("GET", "helpers"),
+  devices: () => zapamatovane("devices"),
+  helpers: () => zapamatovane("helpers"),
   device: (id) => request("GET", `devices/${enc(id)}`),
   updateDevice: (id, body) => request("POST", `devices/${enc(id)}`, body),
   updateEntity: (id, body) => request("POST", `entities/${enc(id)}`, body),
@@ -136,7 +154,7 @@ export const api = {
   updateFloor: (id, body) => request("POST", `structure/floors/${enc(id)}`, body),
   deleteFloor: (id) => request("POST", `structure/floors/${enc(id)}/delete`, {}),
 
-  integrations: () => request("GET", "integrations"),
+  integrations: () => zapamatovane("integrations"),
   availableIntegrations: () => request("GET", "integrations/available"),
   flowStart: (handler) => request("POST", "integrations/flow", { handler }),
   flowRead: (id) => request("GET", `integrations/flow/${enc(id)}`),
@@ -145,7 +163,11 @@ export const api = {
   deleteIntegration: (id) => request("POST", `integrations/${enc(id)}/delete`, {}),
 
   kiosk: () => request("GET", "kiosk"),
-  floorplan: () => request("GET", "floorplan"),
+  floorplan: async () => {
+    const plan = await request("GET", "floorplan");
+    if (plan.image) plan.image = (await request("GET", "floorplan/image")).data;
+    return plan;
+  },
   floorplanTargets: () => request("GET", "floorplan/targets"),
   floorplanFiles: () => request("GET", "floorplan/files"),
   saveFloorplan: (body) => request("POST", "floorplan", body),

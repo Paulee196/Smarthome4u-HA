@@ -23,6 +23,9 @@ Vše v `home.py`.
 
 | Napojení | Účel | Typ |
 |---|---|---|
+| `user.permissions.check_entity` s `POLICY_READ` a `POLICY_CONTROL` | Viditelnost a ovládání od 0.20.19 | veřejné |
+| `Context(user_id=...)` | Identita volajícího služby HA včetně reload a počasí | veřejné |
+| `HomeAssistantView.requires_auth` | Půdorys načítá GET /api/smarthome4u/floorplan/image, bez veřejné složky | veřejné |
 | `helpers.area_registry.async_get` | Místnosti | veřejné |
 | `area_registry.async_get_area` | Ověření značek místností na plánku (od 0.16.0) | veřejné |
 | `helpers.device_registry.async_get` | Zařízení | veřejné |
@@ -34,6 +37,8 @@ Vše v `home.py`.
 | `hass.states.async_all` / `get` + `capability.resolve_action` | Nabídka a ověření cílů značek plánku, včetně scén, skriptů a pomocníků (od 0.17.0); chybějící cíl se ignoruje | veřejné |
 | `hass.states.async_all` + registr entit | Samostatný živý seznam pomocníků (od 0.15.2) | veřejné |
 | `hass.config_entries.async_entries` | Připojené integrace | veřejné |
+| `RegistryEntry.platform` | Obrazovky prohlížečů z `browser_mod` se nepočítají mezi zařízení domácnosti (od 0.20.16); bez registru se entita zobrazí jako dřív | veřejné |
+| `loader.async_get_integrations` (jen připojené domény) | Lidský název a druh integrace, oddělení systémových součástí (od 0.20.16); neznámá doména se ukáže pod svým kódem | veřejné |
 | `er.async_entries_for_device` | Entity jednoho zařízení | veřejné |
 | `device.primary_config_entry` | Vlastník zařízení (HA 2026.8+) | veřejné |
 | `request["hass_user"].id` | Vlastnictví a přiřazení plochy účtu, kontrola role (HA 2026.8+) | veřejné |
@@ -48,7 +53,7 @@ dashboard sdílený nebo vlastněný jedním účtem.
 Od 0.19.2 zůstává starý půdorys v interním úložišti jako zdroj šablony,
 ale není samostatnou položkou katalogu. Při otevření aplikace se přehled
 vybere z existujících dashboardů účtu.
-Od 0.19.3 smí sdílenou plochu upravit také účet ve výchozím plném režimu;
+Od 0.20.19 smí sdílenou plochu upravit správce a výslovně pověřený technik,
 vlastní plochy dalších účtů zůstávají oddělené. Rozměry a velikost textu
 se ukládají jen jako prezentační data do stejného `Store`.
 Ukládá jen prezentaci, nejvýše 20 kroků na plochu; nepřidává další

@@ -6,12 +6,14 @@
 
 import { api } from "./api.js";
 import { t, describeState } from "./i18n.js";
-import { icon, iconFor } from "./icons.js";
+import { deviceAccent, icon, iconFor } from "./icons.js";
 import {
   h,
   button,
+  closeDialog,
   dialog,
   field,
+  moreInfo,
   numberInput,
   selectInput,
   slider,
@@ -35,7 +37,13 @@ export function nastavitOblibene(favorites, admin, refresh) {
 
 export function watch(entityId, update) {
   if (!watchers.has(entityId)) watchers.set(entityId, new Set());
-  watchers.get(entityId).add(update);
+  const updates = watchers.get(entityId);
+  updates.add(update);
+  return () => updates.delete(update);
+}
+
+export function isWatched(entityId) {
+  return Boolean(watchers.get(entityId)?.size);
 }
 
 export function clearWatchers() {
@@ -66,6 +74,12 @@ const PRIMARY = {
   timer: (e) => [e.state === "active" ? "pause" : "start"],
 };
 
+const MOMENTARY_LABELS = {
+  scene: t.builder.actions.scene,
+  script: t.builder.actions.script,
+  button: t.control.press,
+};
+
 const HAS_DETAIL = new Set([
   "light",
   "cover",
@@ -91,6 +105,7 @@ function hasExtraControls(entity) {
 }
 
 async function send(entity, action, value) {
+  if (entity.canControl === false) return openControls(entity);
   try {
     await api.action(entity.id, action, value);
   } catch (error) {
@@ -101,6 +116,111 @@ async function send(entity, action, value) {
 /* ------------------------------------------------------------------ */
 /* Dlaždice                                                            */
 /* ------------------------------------------------------------------ */
+
+const gestures = [
+  ["tapAction", "single"], ["doubleTapAction", "double"], ["holdAction", "hold"],
+];
+
+function tileActions(entity, settings, customTap = false) {
+  const kind = entity?.capability?.kind;
+  const primary = customTap || PRIMARY[kind] || hasExtraControls(entity || {});
+  const direct = ["light", "switch", "fan", "automation"].includes(kind);
+  const choices = [
+    ...(primary ? ["default"] : []), "more-info", "details",
+    ...(direct ? ["toggle", "turn_on", "turn_off"] : []), "none",
+  ];
+  const defaults = { tapAction: primary ? "default" : "more-info",
+    doubleTapAction: "details", holdAction: "more-info" };
+  const actions = {};
+  for (const [key] of gestures) {
+    const value = settings[key] ?? defaults[key];
+    actions[key] = choices.includes(value) ? value : value === "default" ? defaults[key] : "none";
+  }
+  return { actions, choices };
+}
+
+export function gestureFields(entity, settings, change) {
+  const { actions, choices } = tileActions(entity, settings);
+  const labels = { ...t.floorplan.actionModes, default: t.editor.gestureDefault,
+    "more-info": t.editor.moreInfo, details: t.editor.localDetail };
+  const fields = h("div", { class: "stack tile-gestures" }, h("h3", { text: t.editor.gestureTitle }));
+  const inputs = {};
+  for (const [key, name] of gestures) {
+    const input = selectInput(choices.map(value => ({ value, label: labels[value] })), actions[key]);
+    input.dataset.gesture = key;
+    inputs[key] = input;
+    if (change) input.addEventListener("change", () => change({ [key]: input.value }));
+    fields.append(field(t.floorplan.gestures[name], input));
+  }
+  return { fields, read: () => Object.fromEntries(gestures.map(([key]) => [key, inputs[key].value])) };
+}
+
+export function bindTileActions(hit, current, settings = {}, customTap) {
+  const { actions } = tileActions(current(), settings, Boolean(customTap));
+  let tap, hold, origin, suppress = false, second = false;
+  const run = key => {
+    const entity = current();
+    const action = actions[key];
+    if (hit.disabled || action === "none") return;
+    if (action === "more-info") return moreInfo(entity);
+    if (action === "details" || entity.canControl === false) return openControls(entity);
+    if (!entity.available) return;
+    if (action === "default") {
+      if (customTap) return customTap(entity);
+      const primary = PRIMARY[entity.capability?.kind];
+      return primary ? send(entity, ...primary(entity)) : openControls(entity);
+    }
+    send(entity, action);
+  };
+  const cancel = () => {
+    clearTimeout(hold);
+    origin = null;
+  };
+  hit.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.isPrimary === false) return;
+    cancel();
+    suppress = false;
+    second = Boolean(tap);
+    clearTimeout(tap);
+    tap = null;
+    origin = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    hold = setTimeout(() => {
+      if (!hit.isConnected || !origin) return;
+      clearTimeout(tap);
+      tap = null;
+      suppress = true;
+      run("holdAction");
+    }, 550);
+  });
+  hit.addEventListener("pointermove", e => {
+    if (origin && origin.id === e.pointerId &&
+        Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) {
+      suppress = true;
+      cancel();
+    }
+  });
+  hit.addEventListener("pointerup", cancel);
+  for (const name of ["pointercancel", "pointerleave"]) hit.addEventListener(name, () => {
+    if (origin) suppress = true;
+    cancel();
+  });
+  hit.addEventListener("contextmenu", e => {
+    e.preventDefault();
+  });
+  hit.addEventListener("click", e => {
+    if (!e.detail) return run("tapAction");
+    if (suppress) return;
+    if (second || tap) {
+      second = false;
+      clearTimeout(tap);
+      tap = null;
+      run("doubleTapAction");
+    } else tap = setTimeout(() => {
+      tap = null;
+      if (hit.isConnected) run("tapAction");
+    }, 300);
+  });
+}
 
 /** Kolik procent ukázat na proužku pod dlaždicí. Null = bez proužku. */
 function levelOf(entity) {
@@ -132,7 +252,7 @@ export function card(entity, volby = {}) {
   const kind = entity.capability?.kind;
   const primary = PRIMARY[kind];
   const detail = hasExtraControls(entity);
-  const interactive = Boolean(primary) || detail || Boolean(volby.onClick);
+  const sensor = kind === "sensor" || kind === "binary_sensor";
   const velikost = VELIKOSTI_DLAZDIC.includes(volby.size) ? volby.size : "m";
   const appearance = volby.appearance || {};
   const editing = Boolean(volby.editing);
@@ -154,6 +274,11 @@ export function card(entity, volby = {}) {
           loading: "lazy",
         })
       : null;
+  // Rozbitý obrázek s alt textem vypadá jako chyba aplikace.
+  if (nahled) nahled.addEventListener("error", () => {
+    const misto = h("span", { class: "card__nahled card__nahled--missing", text: t.state.cameraMissing });
+    nahled.replaceWith(misto);
+  }, { once: true });
   const name = h("span", { class: "card__name", text: appearance.label || entity.name });
   const state = h("span", { class: "card__state" });
   const mediaTitle = kind === "media_player"
@@ -162,21 +287,9 @@ export function card(entity, volby = {}) {
 
   let current = entity;
 
-  const hit = h(
-    interactive ? "button" : "div",
-    {
-      class: "card__hit",
-      type: interactive ? "button" : null,
-      onclick: interactive
-        ? () => {
-            if (volby.onClick) { volby.onClick(current); return; }
-            if (primary) send(current, ...primary(current));
-            else openControls(current);
-          }
-        : null,
-    },
-    [nahled || glyph, name, state, mediaTitle],
-  );
+  const hit = h("button", { class: "card__hit", type: "button" },
+    [nahled || glyph, name, state, mediaTitle]);
+  if (!editing) bindTileActions(hit, () => current, volby.gestures || appearance, volby.onClick);
 
   const children = [hit, level];
 
@@ -184,18 +297,20 @@ export function card(entity, volby = {}) {
   const ovladani = sOvladanim ? h("div", { class: "card__ovladani" }) : null;
   if (ovladani) children.push(ovladani);
 
-  if (detail && primary && !sOvladanim) {
+  if (!sOvladanim && ((detail && primary) || volby.detailLabel)) {
     children.push(
       h("button", {
         class: "card__more",
         type: "button",
-        "aria-label": `${entity.name} – ${t.control.value}`,
+        "aria-label": volby.detailLabel ? `${entity.name} – ${volby.detailLabel}`
+          : `${t.control.more}: ${entity.name}`,
         text: "⋯",
         onclick: () => openControls(current),
       }),
     );
   }
 
+  const accent = "accent-" + deviceAccent(entity);
   function trida(stav, stara) {
     // Velikost dlaždice si volí správce v režimu úprav. Stará velikost
     // (wide, tall, big) z rozvržení místností se drží vedle nové.
@@ -203,22 +318,26 @@ export function card(entity, volby = {}) {
       "card",
       "card--" + stav,
       "card--" + velikost,
-      "card--tone-" + color,
+      "card--tone-" + color, accent, kind === "sensor" ? "card--reading" : "",
       editing ? "card--edit" : "",
-      stara ? "card--" + stara : "",
+      stara && !volby.overrideSize ? "card--" + stara : "",
     ]
       .filter(Boolean)
       .join(" ");
   }
 
-  const root = h("div", { class: trida("off", entity.size) }, children);
+  const root = h("div", { class: trida("off", entity.size), dataset: {
+    kind: entity.capability?.fromLight && !entity.overridden ? "light" : kind || entity.domain,
+    toggle: ["switch", "light", "fan"].includes(kind) ? "yes" : "no",
+  } }, children);
 
   function paint(next) {
     current = next;
     const { text, tone } = describeState(next);
 
     name.textContent = appearance.label || next.name;
-    state.textContent = text;
+    state.textContent = text || (volby.detailLabel && MOMENTARY_LABELS[kind]
+      ? (volby.onClick ? t.editor.kinds[kind] : MOMENTARY_LABELS[kind]) : "");
     if (mediaTitle) {
       mediaTitle.textContent = next.attributes?.media_title || "";
       mediaTitle.hidden = !mediaTitle.textContent;
@@ -233,8 +352,8 @@ export function card(entity, volby = {}) {
     level.hidden = pct === null;
 
     if (hit.tagName === "BUTTON") {
-      hit.disabled = !next.available;
-      if (primary) hit.setAttribute("aria-pressed", String(next.state === "on"));
+      hit.disabled = !sensor && !next.available;
+      if (primary && !MOMENTARY_LABELS[kind]) hit.setAttribute("aria-pressed", String(next.state === "on"));
     }
 
     if (ovladani) {
@@ -256,9 +375,10 @@ export function card(entity, volby = {}) {
 }
 
 /** Řádek do seznamu. Používají ho scény, automatizace a správa. */
-export function row(entity, extras = []) {
+export function row(entity, extras = [], volby = {}) {
   const kind = entity.capability?.kind;
-  const primary = PRIMARY[kind];
+  const primary = volby.onOpen ? null : PRIMARY[kind];
+  const onMain = volby.onOpen || (primary ? () => send(current, ...primary(current)) : null);
 
   const name = h("span", { class: "tile__name", text: entity.name });
   const state = h("span", { class: "tile__state" });
@@ -266,14 +386,14 @@ export function row(entity, extras = []) {
   let current = entity;
 
   const main = h(
-    primary ? "button" : "div",
+    onMain ? "button" : "div",
     {
       class: "tile__main",
-      type: primary ? "button" : null,
-      onclick: primary ? () => send(current, ...primary(current)) : null,
+      type: onMain ? "button" : null,
+      onclick: onMain,
     },
     [
-      h("span", { class: "tile__glyph" }, iconFor(entity)),
+      h("span", { class: "tile__glyph accent-" + deviceAccent(entity) }, iconFor(entity)),
       h("span", { class: "tile__body" }, [name, state]),
     ],
   );
@@ -287,7 +407,8 @@ export function row(entity, extras = []) {
     state.textContent = text;
     state.className = `tile__state tile__state--${tone}`;
     root.classList.toggle("tile--active", tone === "on");
-    if (main.tagName === "BUTTON") main.disabled = !next.available;
+    if (main.tagName === "BUTTON" && !volby.onOpen) main.disabled = !next.available;
+    volby.onPaint?.(next);
   }
 
   paint(entity);
@@ -301,16 +422,18 @@ export function row(entity, extras = []) {
 
 export function openControls(entity) {
   const body = h("div", { class: "controls" });
-  const handle = dialog(entity.name, body, paticka(entity));
-
   function render(current) {
-    body.replaceChildren(...buildControls(current));
+    body.replaceChildren(...(current.available ? buildControls(current)
+      : [h("p", { class: "controls__state", text: t.state.unavailable })]));
   }
 
   render(entity);
-  watch(entity.id, (next) => {
-    if (handle.panel.isConnected) render(next);
-  });
+  const unwatch = watch(entity.id, render);
+  dialog(entity.name, body, h("div", { class: "stack" }, [
+    (entity.available || ["sensor", "binary_sensor"].includes(entity.capability?.kind)) &&
+      button(t.editor.moreInfo, () => moreInfo(entity), "button--ghost"),
+    paticka(entity),
+  ]), unwatch);
 }
 
 /** Hvězdička přidá zařízení na domovskou obrazovku. */
@@ -326,6 +449,7 @@ function paticka(entity) {
       async () => {
         try {
           await api.toggleFavorite(entity.id);
+          closeDialog();
           await stav.refresh?.();
         } catch (error) {
           toast(error.message, true);
@@ -348,10 +472,18 @@ function buildControls(entity, volby = {}) {
   const { text } = describeState(entity);
   const { jenOvladani = false } = volby;
 
-  const parts = jenOvladani ? [] : [h("p", { class: "controls__state", text })];
+  const parts = !jenOvladani && text ? [h("p", { class: "controls__state", text })] : [];
+  if (entity.canControl === false) return parts;
   const zapinani = (e) => (jenOvladani ? null : onOffRow(e));
 
   switch (c.kind) {
+    case "scene":
+    case "script":
+    case "button":
+      if (!jenOvladani) parts.push(h("div", { class: "row" },
+        button(MOMENTARY_LABELS[c.kind], () => send(entity, ...PRIMARY[c.kind](entity)))));
+      break;
+
     case "light":
       parts.push(zapinani(entity));
       if (c.dimmable) {

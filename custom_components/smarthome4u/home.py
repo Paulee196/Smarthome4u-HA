@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.core import HomeAssistant, State
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -62,6 +63,7 @@ FORWARDED_ATTRIBUTES = (
 )
 
 HIDDEN_CATEGORIES = {"config", "diagnostic"}
+TECHNICAL_PLATFORMS = frozenset({"browser_mod"})
 
 # Co znamená "je otevřené" - zajímá to na první pohled při odchodu z domu.
 OPENING_CLASSES = frozenset({"door", "window", "garage_door", "opening"})
@@ -74,7 +76,8 @@ HELPER_DOMAINS = frozenset({
 class Home:
     """Čte strukturu domácnosti z registrů Home Assistantu."""
 
-    def __init__(self, hass: HomeAssistant, settings=None) -> None:
+    def __init__(self, hass: HomeAssistant, settings=None, *, user) -> None:
+        self.user = user
         self.hass = hass
         self.settings = settings
         # Platí pouze pro jeden HTTP požadavek. Další požadavek čte živý HA stav.
@@ -99,7 +102,17 @@ class Home:
     # Jedna entita
     # ------------------------------------------------------------------
 
+    def can_read(self, entity_id: str) -> bool:
+        return bool(entity_id and self.user.permissions.check_entity(entity_id.lower(), POLICY_READ))
+
+    def can_control(self, entity_id: str) -> bool:
+        return self.can_read(entity_id) and self.user.permissions.check_entity(
+            entity_id.lower(), POLICY_CONTROL
+        )
+
     def entity(self, entity_id: str) -> dict[str, Any] | None:
+        if not self.can_read(entity_id):
+            return None
         state = self.hass.states.get(entity_id)
         if state is None:
             return None
@@ -117,21 +130,23 @@ class Home:
             or attributes.get("device_class")
         )
 
-        name = (
-            (entry.name if entry else None)
-            or attributes.get("friendly_name")
-            or (entry.original_name if entry else None)
-            or state.entity_id
-        )
-
         area_id = None
         device_id = None
+        device = None
         if entry is not None:
             device_id = entry.device_id
             area_id = entry.area_id
-            if area_id is None and device_id:
+            if device_id:
                 device = dr.async_get(self.hass).async_get(device_id)
-                area_id = device.area_id if device else None
+                if area_id is None and device:
+                    area_id = device.area_id
+
+        device_name = (device.name_by_user or device.name) if device else None
+        name = _display_name(
+            attributes.get("friendly_name"),
+            (entry.name or entry.original_name) if entry else None,
+            device_name,
+        ) or state.entity_id
 
         schopnost = capability.classify(domain, device_class, attributes)
 
@@ -141,11 +156,23 @@ class Home:
         if oprava.get("kind"):
             schopnost = capability.reclassify(schopnost, oprava["kind"], attributes)
 
+        forwarded = {key: attributes[key] for key in FORWARDED_ATTRIBUTES if key in attributes}
+        if state.entity_id == "sensor.zahradni_zavlaha_stav":
+            for key in ("message", "next_run"):
+                value = attributes.get(key)
+                if isinstance(value, str):
+                    forwarded[key] = value[:240]
+            remaining = attributes.get("remaining_seconds")
+            if type(remaining) in (int, float) and 0 <= remaining <= 86400:
+                forwarded["remaining_seconds"] = remaining
+
         return {
             "id": state.entity_id,
+            "canControl": self.can_control(state.entity_id),
             # Persistentní identita. entity_id je jen měnitelný atribut.
             "ref": entry.id if entry else refs.ref_for_entity(self.hass, state.entity_id),
             "name": name,
+            "deviceName": device_name.strip() if device_name else None,
             "domain": domain,
             "deviceClass": device_class,
             "deviceId": device_id,
@@ -155,11 +182,7 @@ class Home:
             "capability": schopnost,
             "overridden": bool(oprava.get("kind")),
             "size": self._velikost(state.entity_id),
-            "attributes": {
-                key: attributes[key]
-                for key in FORWARDED_ATTRIBUTES
-                if key in attributes
-            },
+            "attributes": forwarded,
             "category": entry.entity_category.value
             if entry and entry.entity_category
             else None,
@@ -176,12 +199,19 @@ class Home:
         result = []
 
         for state in self.hass.states.async_all():
+            if not self.can_read(state.entity_id):
+                continue
             entry = registry.async_get(state.entity_id)
 
             if entry is not None and (entry.disabled_by or entry.hidden_by):
                 continue
 
             if self._override(state.entity_id).get("hidden"):
+                continue
+
+            # Obrazovky prohlížečů z browser_mod nejsou zařízení domácnosti.
+            # Jinak je Stav domu počítá jako rozsvícená světla.
+            if not technical and entry is not None and entry.platform in TECHNICAL_PLATFORMS:
                 continue
 
             view = self._entity_view(state, entry)
@@ -203,13 +233,15 @@ class Home:
         areas = ar.async_get(self.hass)
         result = []
         for state in self.hass.states.async_all():
+            if not self.can_read(state.entity_id):
+                continue
             if state.domain not in HELPER_DOMAINS:
                 continue
             entry = registry.async_get(state.entity_id)
             if entry is not None and entry.disabled_by:
                 continue
             view = self._entity_view(state, entry)
-            view["editable"] = entry is not None
+            view["editable"] = self.user.is_admin and entry is not None
             area = areas.async_get_area(view["areaId"]) if view["areaId"] else None
             view["areaName"] = area.name if area else None
             result.append(view)
@@ -304,7 +336,7 @@ class Home:
             for view in self._visible()
             if view["capability"].get("kind") == kind
         ]
-        return sorted(found, key=lambda item: item["name"].lower())
+        return sorted(found, key=lambda item: (not item["available"], item["name"].lower()))
 
     # ------------------------------------------------------------------
     # Zařízení
@@ -316,20 +348,27 @@ class Home:
             for entry in self.hass.config_entries.async_entries()
         }
 
+    def _integration_domains(self) -> dict[str, str]:
+        return {
+            entry.entry_id: entry.domain
+            for entry in self.hass.config_entries.async_entries()
+        }
+
     def device_list(self) -> list[dict]:
         devices = dr.async_get(self.hass)
         entities = er.async_get(self.hass)
         areas = ar.async_get(self.hass)
         titles = self._integration_titles()
+        domains = self._integration_domains()
 
         counts: dict[str, int] = {}
         for entry in entities.entities.values():
-            if entry.device_id and not entry.disabled_by:
+            if entry.device_id and not entry.disabled_by and self.can_read(entry.entity_id):
                 counts[entry.device_id] = counts.get(entry.device_id, 0) + 1
 
         payload = []
         for device in devices.devices.values():
-            if device.disabled_by:
+            if device.disabled_by or (not self.user.is_admin and device.id not in counts):
                 continue
 
             area = areas.async_get_area(device.area_id) if device.area_id else None
@@ -343,7 +382,8 @@ class Home:
                     "areaName": area.name if area else None,
                     # Zařízení patří právě jedné config entry (HA 2026.8+).
                     "integration": titles.get(device.primary_config_entry or ""),
-                    "viaDeviceId": device.via_device_id,
+                    "integrationDomain": domains.get(device.primary_config_entry or ""),
+                    "viaDeviceId": device.via_device_id if device.via_device_id in counts else None,
                     "entityCount": counts.get(device.id, 0),
                 }
             )
@@ -364,12 +404,16 @@ class Home:
         registry = er.async_get(self.hass)
         entities = []
         for entry in er.async_entries_for_device(registry, device_id):
+            if not self.can_read(entry.entity_id):
+                continue
             if entry.disabled_by or entry.hidden_by:
                 continue
             state = self.hass.states.get(entry.entity_id)
             if state is not None:
                 entities.append(self._entity_view(state, entry))
 
+        if not entities and not self.user.is_admin:
+            return None
         return {
             "id": device.id,
             "name": device.name_by_user or device.name or device.id,
@@ -391,7 +435,10 @@ class Home:
         devices = dr.async_get(self.hass)
 
         per_area: dict[str, int] = {}
+        visible_ids = None if self.user.is_admin else {d["id"] for d in self.device_list()}
         for device in devices.devices.values():
+            if visible_ids is not None and device.id not in visible_ids:
+                continue
             if device.area_id:
                 per_area[device.area_id] = per_area.get(device.area_id, 0) + 1
 
@@ -463,7 +510,7 @@ class Home:
     def weather_summary(self) -> dict | None:
         """Weather from the local HA weather entity, without a second provider."""
         states = [state for state in self.hass.states.async_all("weather")
-                  if state.state not in ("unknown", "unavailable")]
+                  if self.can_read(state.entity_id) and state.state not in ("unknown", "unavailable")]
         current = next((state for state in states if state.entity_id in
                         ("weather.forecast_home", "weather.home")), None)
         current = current or next(iter(states), None)
@@ -493,7 +540,7 @@ class Home:
             response = await self.hass.services.async_call(
                 "weather", "get_forecasts", {"type": "daily"},
                 target={"entity_id": current["entityId"]},
-                blocking=True, return_response=True,
+                blocking=True, return_response=True, context=Context(user_id=self.user.id),
             )
         except HomeAssistantError:
             return current
@@ -514,10 +561,14 @@ class Home:
         druhé a to u třiceti zásuvek nikdo dělat nebude.
         """
         areas = ar.async_get(self.hass)
+        registry = er.async_get(self.hass)
         seznam = []
 
         for view in self._visible(technical=True):
             if view["domain"] != "light":
+                continue
+            entry = registry.async_get(view["id"])
+            if entry is not None and entry.platform in TECHNICAL_PLATFORMS:
                 continue
 
             area = areas.async_get_area(view["areaId"]) if view["areaId"] else None
@@ -636,9 +687,35 @@ class Home:
         return souhrny
 
 
-def _entity_sort_key(view: dict) -> tuple[int, str]:
+def _entity_sort_key(view: dict) -> tuple[int, int, str]:
+    # Nedostupná zařízení až na konec, ať nepřekážejí funkčním.
     kind = view["capability"].get("kind", "unsupported")
-    return (KIND_ORDER.get(kind, 99), view["name"].lower())
+    return (0 if view["available"] else 1, KIND_ORDER.get(kind, 99), view["name"].lower())
+
+
+def _display_name(
+    friendly: str | None, entity_name: str | None, device_name: str | None
+) -> str | None:
+    """Název, pod kterým zařízení zná uživatel.
+
+    Home Assistant skládá friendly_name z názvu zařízení a názvu entity
+    ("Světlo 1 ložnice Světlo"). Samotný název entity ("Světlo") je pro
+    dvacet dlaždic stejný. Když název zařízení už slovo z názvu entity
+    obsahuje, stačí název zařízení.
+    """
+    text = " ".join((friendly or entity_name or device_name or "").split())
+    if not text:
+        return None
+    device = " ".join((device_name or "").split())
+    entity = " ".join((entity_name or "").split())
+    if (
+        device
+        and entity
+        and text.casefold() == f"{device} {entity}".casefold()
+        and entity.casefold() in device.casefold()
+    ):
+        text = device
+    return text[0].upper() + text[1:]
 
 
 def _room_sort_key(room: dict) -> tuple[int, int, str]:
