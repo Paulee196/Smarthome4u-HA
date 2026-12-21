@@ -256,6 +256,7 @@ class ModelView(Sh4uView):
                     "id": user.id,
                     "name": user.name,
                     "role": self.role(request),
+                    "haAdmin": user.is_admin,
                 },
                 "preset": selected,
                 "dashboards": visible,

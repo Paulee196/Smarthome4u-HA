@@ -312,7 +312,7 @@ class Settings:
             return [item for item in self.dashboards if not item.get("ownerId")
                     or item.get("ownerId") == user_id or item["id"] == assigned]
         default = assigned if assigned in self.dashboard_ids() else (
-            self.dashboards[0]["id"] if self.dashboards else "")
+            next((item["id"] for item in self.dashboards if not item.get("ownerId")), ""))
         return [item for item in self.dashboards
                 if item["id"] == default or item.get("ownerId") == user_id]
 

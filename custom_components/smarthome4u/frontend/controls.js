@@ -105,6 +105,7 @@ function hasExtraControls(entity) {
 }
 
 async function send(entity, action, value) {
+  if (entity.canControl === false) return openControls(entity);
   try {
     await api.action(entity.id, action, value);
   } catch (error) {
@@ -162,7 +163,7 @@ export function bindTileActions(hit, current, settings = {}, customTap) {
     const action = actions[key];
     if (hit.disabled || action === "none") return;
     if (action === "more-info") return moreInfo(entity);
-    if (action === "details") return openControls(entity);
+    if (action === "details" || entity.canControl === false) return openControls(entity);
     if (!entity.available) return;
     if (action === "default") {
       if (customTap) return customTap(entity);
@@ -472,6 +473,7 @@ function buildControls(entity, volby = {}) {
   const { jenOvladani = false } = volby;
 
   const parts = !jenOvladani && text ? [h("p", { class: "controls__state", text })] : [];
+  if (entity.canControl === false) return parts;
   const zapinani = (e) => (jenOvladani ? null : onOffRow(e));
 
   switch (c.kind) {

@@ -241,7 +241,7 @@ class Home:
             if entry is not None and entry.disabled_by:
                 continue
             view = self._entity_view(state, entry)
-            view["editable"] = entry is not None
+            view["editable"] = self.user.is_admin and entry is not None
             area = areas.async_get_area(view["areaId"]) if view["areaId"] else None
             view["areaName"] = area.name if area else None
             result.append(view)

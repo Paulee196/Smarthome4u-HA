@@ -421,7 +421,8 @@ async function loadModel({ stillCurrent } = {}) {
     // Režim se řídí přihlášeným účtem. Správce domácnosti nastavuje,
     // takže začíná v technickém režimu. Kdo není správce, technický
     // režim nevidí vůbec - a to ani když si ho někdo zkusil uložit.
-    const jeTechnik = ["admin", "technician"].includes(state.model.user?.role);
+    const jeTechnik = state.model.user?.haAdmin !== false &&
+      ["admin", "technician"].includes(state.model.user?.role);
     state.rezim = jeTechnik ? zapamatovanyRezim() : "user";
 
     nastavitOblibene(

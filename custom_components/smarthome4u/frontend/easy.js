@@ -124,7 +124,7 @@ export function renderEasy(root, ctx, roomsOnly = false) {
     ]);
     bindTileActions(detail, () => e, {}, ["sensor", "binary_sensor"].includes(kind(e))
       ? undefined : openControls);
-    const direct = ["light", "switch", "fan"].includes(kind(e));
+    const direct = e.canControl !== false && ["light", "switch", "fan"].includes(kind(e));
     const action = h("button", { type: "button", class: "easy-action", onclick: async () => {
       if (!direct) return openControls(e);
       if (!e.available || !["on", "off"].includes(e.state)) return;

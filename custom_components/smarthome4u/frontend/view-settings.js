@@ -27,7 +27,7 @@ import {
 export async function renderSettings(root, ctx) {
   const jeSpravce = ctx.model?.user?.role === "admin";
   const jeTechnik = ctx.model?.user?.role === "technician";
-  const muzeNastavovat = jeSpravce || jeTechnik;
+  const muzeNastavovat = jeSpravce || (jeTechnik && ctx.model?.user?.haAdmin !== false);
 
   root.append(karta(t.settings.account, "settings", [
     h("p", { class: "lead", text: ctx.model?.user?.name || t.settings.unknownUser }),
@@ -63,8 +63,8 @@ export async function renderSettings(root, ctx) {
   if (!root.isConnected) return;
 
   root.append(sekceDashboard(ctx, nastaveni));
-  if (!muzeNastavovat) return;
   root.append(sekceVzhled(ctx, nastaveni));
+  if (!muzeNastavovat) return;
   if (!ctx.jeTechnik) return;
   root.append(sekceSvetla(ctx, nastaveni));
   if (jeSpravce) {

@@ -27,6 +27,10 @@ const entity = (kind, state = "on", capability = {}, attributes = {}) => ({
   state, capability: { kind, ...capability }, attributes,
 });
 const light = entity("light", "on", { dimmable: true }, { brightness: 128 });
+openControls({ ...light, canControl: false });
+assert.equal(document.querySelectorAll(".dialog .controls button, .dialog .controls input").length, 0);
+assert.equal(actions.length, 0);
+closeDialog();
 // A relay used as a light, two appliances and readings must be distinguishable without colour.
 const glyph = (e, appearance) => card(e, { editing: true, appearance })
   .querySelector(".card__icon path").getAttribute("d");
