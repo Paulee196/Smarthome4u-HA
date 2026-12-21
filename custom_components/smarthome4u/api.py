@@ -244,7 +244,7 @@ class ModelView(Sh4uView):
                 await presentation.set_preset("overview")
             selected = "overview"
         if selected not in {item["id"] for item in visible}:
-            selected = visible[0]["id"] if visible else "overview"
+            selected = visible[0]["id"] if visible else ""
         scene_choices = home.by_kind("scene")
         return web.json_response(
             {
@@ -1171,7 +1171,7 @@ class SettingsView(Sh4uView):
                 "role": self.role(request),
                 "preset": presentation.preset if any(
                     item["id"] == presentation.preset for item in visible
-                ) else (visible[0]["id"] if visible else "overview"),
+                ) else (visible[0]["id"] if visible else ""),
                 "presets": [item["id"] for item in visible],
                 "dashboards": visible,
                 "dashboardAssignments": (
