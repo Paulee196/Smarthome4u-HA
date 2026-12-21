@@ -398,7 +398,7 @@ function sekceRole(nastaveni) {
     const vyber = selectInput([
       { value: "user", label: t.settings.roleUser },
       { value: "technician", label: t.settings.roleTechnician },
-    ], nastaveni.roles?.[user.id] || "technician");
+    ], nastaveni.roles?.[user.id] || "user");
     obsah.push(field(user.name || t.settings.unknownUser, vyber));
     obsah.push(button(t.action.save, async () => {
       try {

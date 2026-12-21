@@ -163,7 +163,11 @@ export const api = {
   deleteIntegration: (id) => request("POST", `integrations/${enc(id)}/delete`, {}),
 
   kiosk: () => request("GET", "kiosk"),
-  floorplan: () => request("GET", "floorplan"),
+  floorplan: async () => {
+    const plan = await request("GET", "floorplan");
+    if (plan.image) plan.image = (await request("GET", "floorplan/image")).data;
+    return plan;
+  },
   floorplanTargets: () => request("GET", "floorplan/targets"),
   floorplanFiles: () => request("GET", "floorplan/files"),
   saveFloorplan: (body) => request("POST", "floorplan", body),

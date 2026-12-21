@@ -556,7 +556,10 @@ async def test_pudorys(
     assert odpoved.status == 200
 
     plan = await (await client.get("/api/smarthome4u/floorplan")).json()
-    assert plan["image"].endswith(".png")
+    assert plan["image"] == "/api/smarthome4u/floorplan/image"
+    image_response = await client.get(plan["image"])
+    assert (await image_response.json())["data"] == obrazek
+    assert "no-store" in image_response.headers["Cache-Control"]
     assert plan["points"][0]["x"] == 25
 
     room = ar.async_get(hass).async_create("Obývák")

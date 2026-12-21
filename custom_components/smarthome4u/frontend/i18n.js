@@ -554,9 +554,9 @@ export const t = {
     adminAccount: "Účet správce",
     adminChanged: "Správce změněn.",
     roles: "Přístup techniků",
-    rolesHint: "Plný přístup je výchozí. Omezený účet může jen ovládat a upravit svou plochu.",
+    rolesHint: "Každý může upravit vlastní plochu. Technik upravuje i sdílené plochy. Správa zařízení vyžaduje navíc práva správce Home Assistantu.",
     roleUser: "Omezený účet",
-    roleTechnician: "Plný přístup",
+    roleTechnician: "Technik",
     roleChanged: "Přístup účtu byl uložen.",
 
     system: "Systém",

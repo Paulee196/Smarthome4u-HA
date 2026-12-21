@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.core import HomeAssistant, State
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
+from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -75,7 +76,8 @@ HELPER_DOMAINS = frozenset({
 class Home:
     """Čte strukturu domácnosti z registrů Home Assistantu."""
 
-    def __init__(self, hass: HomeAssistant, settings=None) -> None:
+    def __init__(self, hass: HomeAssistant, settings=None, *, user) -> None:
+        self.user = user
         self.hass = hass
         self.settings = settings
         # Platí pouze pro jeden HTTP požadavek. Další požadavek čte živý HA stav.
@@ -100,7 +102,17 @@ class Home:
     # Jedna entita
     # ------------------------------------------------------------------
 
+    def can_read(self, entity_id: str) -> bool:
+        return bool(entity_id and self.user.permissions.check_entity(entity_id.lower(), POLICY_READ))
+
+    def can_control(self, entity_id: str) -> bool:
+        return self.can_read(entity_id) and self.user.permissions.check_entity(
+            entity_id.lower(), POLICY_CONTROL
+        )
+
     def entity(self, entity_id: str) -> dict[str, Any] | None:
+        if not self.can_read(entity_id):
+            return None
         state = self.hass.states.get(entity_id)
         if state is None:
             return None
@@ -156,6 +168,7 @@ class Home:
 
         return {
             "id": state.entity_id,
+            "canControl": self.can_control(state.entity_id),
             # Persistentní identita. entity_id je jen měnitelný atribut.
             "ref": entry.id if entry else refs.ref_for_entity(self.hass, state.entity_id),
             "name": name,
@@ -186,6 +199,8 @@ class Home:
         result = []
 
         for state in self.hass.states.async_all():
+            if not self.can_read(state.entity_id):
+                continue
             entry = registry.async_get(state.entity_id)
 
             if entry is not None and (entry.disabled_by or entry.hidden_by):
@@ -218,6 +233,8 @@ class Home:
         areas = ar.async_get(self.hass)
         result = []
         for state in self.hass.states.async_all():
+            if not self.can_read(state.entity_id):
+                continue
             if state.domain not in HELPER_DOMAINS:
                 continue
             entry = registry.async_get(state.entity_id)
@@ -346,12 +363,12 @@ class Home:
 
         counts: dict[str, int] = {}
         for entry in entities.entities.values():
-            if entry.device_id and not entry.disabled_by:
+            if entry.device_id and not entry.disabled_by and self.can_read(entry.entity_id):
                 counts[entry.device_id] = counts.get(entry.device_id, 0) + 1
 
         payload = []
         for device in devices.devices.values():
-            if device.disabled_by:
+            if device.disabled_by or (not self.user.is_admin and device.id not in counts):
                 continue
 
             area = areas.async_get_area(device.area_id) if device.area_id else None
@@ -366,7 +383,7 @@ class Home:
                     # Zařízení patří právě jedné config entry (HA 2026.8+).
                     "integration": titles.get(device.primary_config_entry or ""),
                     "integrationDomain": domains.get(device.primary_config_entry or ""),
-                    "viaDeviceId": device.via_device_id,
+                    "viaDeviceId": device.via_device_id if device.via_device_id in counts else None,
                     "entityCount": counts.get(device.id, 0),
                 }
             )
@@ -387,12 +404,16 @@ class Home:
         registry = er.async_get(self.hass)
         entities = []
         for entry in er.async_entries_for_device(registry, device_id):
+            if not self.can_read(entry.entity_id):
+                continue
             if entry.disabled_by or entry.hidden_by:
                 continue
             state = self.hass.states.get(entry.entity_id)
             if state is not None:
                 entities.append(self._entity_view(state, entry))
 
+        if not entities and not self.user.is_admin:
+            return None
         return {
             "id": device.id,
             "name": device.name_by_user or device.name or device.id,
@@ -414,7 +435,10 @@ class Home:
         devices = dr.async_get(self.hass)
 
         per_area: dict[str, int] = {}
+        visible_ids = None if self.user.is_admin else {d["id"] for d in self.device_list()}
         for device in devices.devices.values():
+            if visible_ids is not None and device.id not in visible_ids:
+                continue
             if device.area_id:
                 per_area[device.area_id] = per_area.get(device.area_id, 0) + 1
 
@@ -486,7 +510,7 @@ class Home:
     def weather_summary(self) -> dict | None:
         """Weather from the local HA weather entity, without a second provider."""
         states = [state for state in self.hass.states.async_all("weather")
-                  if state.state not in ("unknown", "unavailable")]
+                  if self.can_read(state.entity_id) and state.state not in ("unknown", "unavailable")]
         current = next((state for state in states if state.entity_id in
                         ("weather.forecast_home", "weather.home")), None)
         current = current or next(iter(states), None)
@@ -516,7 +540,7 @@ class Home:
             response = await self.hass.services.async_call(
                 "weather", "get_forecasts", {"type": "daily"},
                 target={"entity_id": current["entityId"]},
-                blocking=True, return_response=True,
+                blocking=True, return_response=True, context=Context(user_id=self.user.id),
             )
         except HomeAssistantError:
             return current

@@ -55,7 +55,8 @@ async def test_technician_role_does_not_grant_admin(hass: HomeAssistant) -> None
 
     assert settings.role("owner", True) == "admin"
     assert settings.role("installer", False) == "technician"
-    assert settings.role("member", False) == "technician"
+    assert settings.role("member", False) == "user"
+    assert settings.role("owner", False) == "user"
     assert settings.presentation("installer", "technician") is not settings
 
     await settings.set_role("installer", "user")
@@ -200,3 +201,48 @@ async def test_user_can_create_and_edit_own_dashboard(hass: HomeAssistant) -> No
         "preset": ident, "blocks": [],
     }))
     assert denied.status == 403
+
+
+async def test_entity_permissions_and_service_context(hass: HomeAssistant) -> None:
+    from unittest.mock import AsyncMock, patch
+    from homeassistant.auth.permissions.const import POLICY_READ, POLICY_CONTROL
+
+    allowed = set()
+    user = SimpleNamespace(
+        id="limited", is_admin=False,
+        permissions=SimpleNamespace(check_entity=lambda entity, policy: (entity, policy) in allowed),
+    )
+
+    class Request(dict):
+        async def json(self):
+            return {"entityId": "light.private", "action": "toggle"}
+
+    request = Request(hass_user=user)
+    hass.states.async_set("light.private", "on")
+    hass.states.async_set("weather.private", "sunny")
+    view = api.ActionView(hass)
+    home = view.home_for(request)
+    assert home.entity("light.private") is None
+    assert home.weather_summary() is None
+    assert not any(e["id"] == "light.private" for e in home.floorplan_targets())
+    with patch.object(type(hass.services), "async_call", new_callable=AsyncMock) as call:
+        assert (await view.post(request)).status == 404
+        allowed.add(("light.private", POLICY_READ))
+        assert not home.entity("light.private")["canControl"]
+        assert (await view.post(request)).status == 403
+        call.assert_not_awaited()
+        allowed.add(("light.private", POLICY_CONTROL))
+        assert (await view.post(request)).status == 200
+        call.assert_awaited_once()
+        assert call.await_args.kwargs["context"].user_id == user.id
+        assert call.await_args.kwargs["target"] == {"entity_id": "light.private"}
+
+
+async def test_technician_cannot_change_ha_configuration(hass: HomeAssistant) -> None:
+    settings = Settings(hass)
+    await settings.load()
+    await settings.set_role("installer", "technician")
+    hass.data.setdefault(DOMAIN, {})["settings"] = settings
+    request = {"hass_user": SimpleNamespace(id="installer", is_admin=False)}
+    assert (await api.DeviceView(hass).post(request, "missing")).status == 403
+    assert (await api.AutomationsView(hass).post(request)).status == 403

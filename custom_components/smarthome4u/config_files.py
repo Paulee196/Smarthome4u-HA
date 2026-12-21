@@ -13,7 +13,7 @@ import logging
 import os
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.util.yaml import dump, load_yaml
 
 _LOGGER = logging.getLogger(__name__)
@@ -102,47 +102,47 @@ async def read_automation(hass: HomeAssistant, automation_id: str) -> dict | Non
     return await hass.async_add_executor_job(work)
 
 
-async def save_automation(hass: HomeAssistant, config: dict) -> None:
+async def save_automation(hass: HomeAssistant, context: Context, config: dict) -> None:
     path = hass.config.path(AUTOMATIONS)
 
     def work() -> None:
         _write(path, _upsert(_read(path), config))
 
     await hass.async_add_executor_job(work)
-    await hass.services.async_call("automation", "reload", blocking=True)
+    await hass.services.async_call("automation", "reload", blocking=True, context=context)
 
 
-async def delete_automation(hass: HomeAssistant, automation_id: str) -> None:
+async def delete_automation(hass: HomeAssistant, context: Context, automation_id: str) -> None:
     path = hass.config.path(AUTOMATIONS)
 
     def work() -> None:
         _write(path, _remove(_read(path), automation_id))
 
     await hass.async_add_executor_job(work)
-    await hass.services.async_call("automation", "reload", blocking=True)
+    await hass.services.async_call("automation", "reload", blocking=True, context=context)
 
 
-async def save_scene(hass: HomeAssistant, config: dict) -> None:
+async def save_scene(hass: HomeAssistant, context: Context, config: dict) -> None:
     path = hass.config.path(SCENES)
 
     def work() -> None:
         _write(path, _upsert(_read(path), config))
 
     await hass.async_add_executor_job(work)
-    await hass.services.async_call("scene", "reload", blocking=True)
+    await hass.services.async_call("scene", "reload", blocking=True, context=context)
 
 
-async def delete_scene(hass: HomeAssistant, scene_id: str) -> None:
+async def delete_scene(hass: HomeAssistant, context: Context, scene_id: str) -> None:
     path = hass.config.path(SCENES)
 
     def work() -> None:
         _write(path, _remove(_read(path), scene_id))
 
     await hass.async_add_executor_job(work)
-    await hass.services.async_call("scene", "reload", blocking=True)
+    await hass.services.async_call("scene", "reload", blocking=True, context=context)
 
 
-async def save_script(hass: HomeAssistant, script_id: str, config: dict) -> None:
+async def save_script(hass: HomeAssistant, context: Context, script_id: str, config: dict) -> None:
     path = hass.config.path(SCRIPTS)
 
     def work() -> None:
@@ -153,10 +153,10 @@ async def save_script(hass: HomeAssistant, script_id: str, config: dict) -> None
         _write_scripts(path, scripts)
 
     await hass.async_add_executor_job(work)
-    await hass.services.async_call("script", "reload", blocking=True)
+    await hass.services.async_call("script", "reload", blocking=True, context=context)
 
 
-async def delete_script(hass: HomeAssistant, script_id: str) -> None:
+async def delete_script(hass: HomeAssistant, context: Context, script_id: str) -> None:
     path = hass.config.path(SCRIPTS)
 
     def work() -> None:
@@ -167,4 +167,4 @@ async def delete_script(hass: HomeAssistant, script_id: str) -> None:
         _write_scripts(path, scripts)
 
     await hass.async_add_executor_job(work)
-    await hass.services.async_call("script", "reload", blocking=True)
+    await hass.services.async_call("script", "reload", blocking=True, context=context)

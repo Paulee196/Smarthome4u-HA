@@ -1,7 +1,7 @@
 """Konstanty integrace Smarthome4u."""
 
 DOMAIN = "smarthome4u"
-VERSION = "0.20.18"
+VERSION = "0.20.19"
 DASHBOARD_EVENT = "smarthome4u_dashboard_changed"
 
 # Adresa panelu v postranní liště i v URL.
@@ -14,7 +14,6 @@ PANEL_ICON = "mdi:home-lightbulb"
 # i po aktualizaci přes HACS a restartu Home Assistanta.
 STATIC_URL = f"/smarthome4u-files/{VERSION}"
 # Sem se ukládá půdorys, který nahraje uživatel. Zůstane i po aktualizaci.
-USER_URL = "/smarthome4u-user"
 USER_DIR = "smarthome4u"
 API_BASE = "/api/smarthome4u"
 

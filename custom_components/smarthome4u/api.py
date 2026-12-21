@@ -19,7 +19,7 @@ from typing import Any
 
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -29,7 +29,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.loader import async_get_config_flows, async_get_integrations
 
 from . import builder, capability, config_files, floorplan_files, flows, refs, storage, system, templates
-from .const import API_BASE, DASHBOARD_EVENT, DOMAIN, LANGUAGE, USER_DIR, USER_URL, VERSION
+from .const import API_BASE, DASHBOARD_EVENT, DOMAIN, LANGUAGE, USER_DIR, VERSION
 from .home import Home
 
 _LOGGER = logging.getLogger(__name__)
@@ -112,6 +112,17 @@ def admin(func):
     return wrapper
 
 
+def ha_admin(func):
+    """Registry, configuration and system operations also require HA admin."""
+    @wraps(func)
+    async def wrapper(self, request: web.Request, *args, **kwargs):
+        if not request["hass_user"].is_admin:
+            raise ApiError("Vyžaduje správce Home Assistantu.", 403, "forbidden")
+        return await func(self, request, *args, **kwargs)
+
+    return wrapper
+
+
 def technician(func):
     """House setup is available to an assigned technician or administrator."""
 
@@ -137,10 +148,6 @@ class Sh4uView(HomeAssistantView):
         """Nastavení Smarthome4u. Načítá se při spuštění integrace."""
         return self.hass.data.get(DOMAIN, {}).get("settings")
 
-    @property
-    def home(self) -> Home:
-        return Home(self.hass, self.settings)
-
     def presentation(self, request: web.Request):
         settings = self.settings
         if settings is None:
@@ -148,7 +155,7 @@ class Sh4uView(HomeAssistantView):
         return settings.presentation(request["hass_user"].id, self.role(request))
 
     def home_for(self, request: web.Request) -> Home:
-        return Home(self.hass, self.presentation(request))
+        return Home(self.hass, self.presentation(request), user=request["hass_user"])
 
     def role(self, request: web.Request) -> str:
         user = request["hass_user"]
@@ -211,7 +218,7 @@ class WeatherView(Sh4uView):
 
     @handler
     async def get(self, request: web.Request) -> web.Response:
-        return web.json_response(await Home(self.hass).weather_forecast() or {})
+        return web.json_response(await self.home_for(request).weather_forecast() or {})
 
 
 class ModelView(Sh4uView):
@@ -228,7 +235,7 @@ class ModelView(Sh4uView):
             await settings.claim_admin(user.id)
 
         presentation = self.presentation(request)
-        home = Home(self.hass, presentation)
+        home = Home(self.hass, presentation, user=user)
         visible = settings.dashboards_for(user.id, self.role(request)) if settings else []
         selected = presentation.preset if presentation else "overview"
         if request.query.get("initial") == "1" and any(
@@ -258,7 +265,7 @@ class ModelView(Sh4uView):
                     user.id, self.role(request), selected) if settings else False,
                 "bigControls": presentation.big_controls if presentation else False,
                 # Sestava plochy. None znamená "použij výchozí sestavu".
-                "board": settings.board(selected) if settings else None,
+                "board": settings.board(selected) if settings and visible else None,
                 "favorites": home.favorites(),
                 "summary": home.summary(),
                 "weather": home.weather_summary(),
@@ -350,9 +357,13 @@ class ActionView(Sh4uView):
         if not isinstance(entity_id, str) or not isinstance(action, str):
             raise ApiError("Chybí zařízení nebo akce.")
 
-        view = self.home_for(request).entity(entity_id)
+        home = self.home_for(request)
+        view = home.entity(entity_id)
         if view is None:
             raise ApiError("Zařízení už neexistuje.", 404, "unknown_entity")
+
+        if not home.can_control(entity_id):
+            raise ApiError("K ovládání nemáte oprávnění.", 403, "forbidden")
 
         domain, service, data = capability.resolve_action(
             view["capability"].get("kind", "unsupported"),
@@ -362,7 +373,8 @@ class ActionView(Sh4uView):
         )
 
         await self.hass.services.async_call(
-            domain, service, data, blocking=False, target={"entity_id": entity_id}
+            domain, service, data, blocking=False, target={"entity_id": entity_id},
+            context=Context(user_id=request["hass_user"].id),
         )
         return web.json_response({"ok": True})
 
@@ -408,6 +420,7 @@ class DeviceView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, device_id: str) -> web.Response:
         devices = dr.async_get(self.hass)
         if devices.async_get(device_id) is None:
@@ -434,6 +447,7 @@ class EntityView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, entity_id: str) -> web.Response:
         registry = er.async_get(self.hass)
         if registry.async_get(entity_id) is None:
@@ -478,6 +492,7 @@ class AreasView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request) -> web.Response:
         payload = await self.body(request)
         floor_id = payload.get("floorId")
@@ -496,6 +511,7 @@ class AreaView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, area_id: str) -> web.Response:
         areas = ar.async_get(self.hass)
         if areas.async_get_area(area_id) is None:
@@ -525,6 +541,7 @@ class AreaDeleteView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, area_id: str) -> web.Response:
         areas = ar.async_get(self.hass)
         if areas.async_get_area(area_id) is None:
@@ -540,6 +557,7 @@ class FloorsView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request) -> web.Response:
         payload = await self.body(request)
         fr.async_get(self.hass).async_create(
@@ -554,6 +572,7 @@ class FloorView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, floor_id: str) -> web.Response:
         floors = fr.async_get(self.hass)
         if floors.async_get_floor(floor_id) is None:
@@ -580,6 +599,7 @@ class FloorDeleteView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, floor_id: str) -> web.Response:
         floors = fr.async_get(self.hass)
         if floors.async_get_floor(floor_id) is None:
@@ -735,6 +755,7 @@ class IntegrationsView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def get(self, request: web.Request) -> web.Response:
         # Na pouhý seznam nenačítejte stovky manifestů katalogu,
         # jen manifesty toho, co je opravdu připojené.
@@ -787,6 +808,7 @@ class AvailableView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def get(self, request: web.Request) -> web.Response:
         katalog = await _integration_catalog(self.hass)
         return web.json_response(
@@ -803,6 +825,7 @@ class FlowStartView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request) -> web.Response:
         payload = await self.body(request)
         handler_domain = payload.get("handler")
@@ -822,6 +845,7 @@ class FlowStepView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def get(self, request: web.Request, flow_id: str) -> web.Response:
         for flow in self.hass.config_entries.flow.async_progress():
             if flow["flow_id"] == flow_id:
@@ -831,6 +855,7 @@ class FlowStepView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, flow_id: str) -> web.Response:
         payload = await self.body(request)
         data = payload.get("data")
@@ -847,6 +872,7 @@ class FlowAbortView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, flow_id: str) -> web.Response:
         try:
             self.hass.config_entries.flow.async_abort(flow_id)
@@ -861,6 +887,7 @@ class EntryDeleteView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, entry_id: str) -> web.Response:
         if self.hass.config_entries.async_get_entry(entry_id) is None:
             raise ApiError("Tenhle systém už připojený není.", 404, "unknown_entry")
@@ -879,6 +906,7 @@ class AutomationsView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request) -> web.Response:
         payload = await self.body(request)
         template_id = payload.get("templateId")
@@ -891,7 +919,7 @@ class AutomationsView(Sh4uView):
             template_id, self.name_of(payload), data
         )
         config["id"] = automation_id
-        await config_files.save_automation(self.hass, config)
+        await config_files.save_automation(self.hass, Context(user_id=request["hass_user"].id), config)
         return web.json_response({"ok": True, "id": automation_id})
 
 
@@ -907,6 +935,7 @@ class AutomationBuildView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request) -> web.Response:
         payload = await self.body(request)
         model = payload.get("model")
@@ -918,7 +947,7 @@ class AutomationBuildView(Sh4uView):
         except builder.BuilderError as err:
             raise ApiError(str(err)) from err
 
-        await config_files.save_automation(self.hass, config)
+        await config_files.save_automation(self.hass, Context(user_id=request["hass_user"].id), config)
         return web.json_response({"ok": True, "id": automation_id})
 
 
@@ -934,6 +963,7 @@ class AutomationModelView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def get(self, request: web.Request, automation_id: str) -> web.Response:
         config = await config_files.read_automation(self.hass, automation_id)
         if config is None:
@@ -956,8 +986,9 @@ class AutomationDeleteView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, automation_id: str) -> web.Response:
-        await config_files.delete_automation(self.hass, automation_id)
+        await config_files.delete_automation(self.hass, Context(user_id=request["hass_user"].id), automation_id)
         return web.json_response({"ok": True})
 
 
@@ -978,6 +1009,7 @@ class ScenesView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request) -> web.Response:
         payload = await self.body(request)
         selected = payload.get("entityRefs")
@@ -1019,7 +1051,7 @@ class ScenesView(Sh4uView):
 
         scene_id = uuid.uuid4().hex
         await config_files.save_scene(
-            self.hass,
+            self.hass, Context(user_id=request["hass_user"].id),
             {"id": scene_id, "name": self.name_of(payload), "entities": snapshot},
         )
         return web.json_response(
@@ -1033,8 +1065,9 @@ class SceneDeleteView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, scene_id: str) -> web.Response:
-        await config_files.delete_scene(self.hass, scene_id)
+        await config_files.delete_scene(self.hass, Context(user_id=request["hass_user"].id), scene_id)
         return web.json_response({"ok": True})
 
 
@@ -1059,6 +1092,7 @@ class ScriptsView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request) -> web.Response:
         payload = await self.body(request)
         name = self.name_of(payload)
@@ -1088,7 +1122,7 @@ class ScriptsView(Sh4uView):
         if not self.hass.services.has_service("script", "reload"):
             raise ApiError("Skripty nejsou v Home Assistantu aktivní.", 503, "script_unavailable")
         await config_files.save_script(
-            self.hass, script_id, {"alias": name, "sequence": sequence, "mode": "single"}
+            self.hass, Context(user_id=request["hass_user"].id), script_id, {"alias": name, "sequence": sequence, "mode": "single"}
         )
         return web.json_response({"ok": True, "id": script_id})
 
@@ -1099,10 +1133,11 @@ class ScriptDeleteView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, script_id: str) -> web.Response:
         if not script_id.startswith("sh4u_") or len(script_id) != 21:
             raise ApiError("Tento skript nelze smazat z této aplikace.")
-        await config_files.delete_script(self.hass, script_id)
+        await config_files.delete_script(self.hass, Context(user_id=request["hass_user"].id), script_id)
         return web.json_response({"ok": True})
 
 
@@ -1151,12 +1186,11 @@ class SettingsView(Sh4uView):
                 "users": [{"id": uid, "name": name} for uid, name in users.items()],
                 "kinds": list(capability.PRERADITELNE),
                 "overrides": settings.overrides if is_owner else {},
-                "lights": self.home.light_candidates() if is_owner else [],
+                "lights": self.home_for(request).light_candidates() if is_owner else [],
             }
         )
 
     @handler
-    @technician
     async def post(self, request: web.Request) -> web.Response:
         settings = self.settings
         presentation = self.presentation(request)
@@ -1318,6 +1352,7 @@ class SystemView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def get(self, request: web.Request) -> web.Response:
         return web.json_response(system.overview(self.hass))
 
@@ -1331,11 +1366,14 @@ class UpdateInstallView(Sh4uView):
     async def post(self, request: web.Request, entity_id: str) -> web.Response:
         if not entity_id.startswith("update."):
             raise ApiError("Tohle není aktualizace.")
-        if self.hass.states.get(entity_id) is None:
+        if self.home_for(request).entity(entity_id) is None:
             raise ApiError("Aktualizace už není k dispozici.", 404, "unknown_entity")
 
+        if not self.home_for(request).can_control(entity_id):
+            raise ApiError("Chybí oprávnění.", 403, "forbidden")
         await self.hass.services.async_call(
-            "update", "install", {}, blocking=False, target={"entity_id": entity_id}
+            "update", "install", {}, blocking=False, target={"entity_id": entity_id},
+            context=Context(user_id=request["hass_user"].id),
         )
         return web.json_response({"ok": True})
 
@@ -1432,7 +1470,7 @@ class FloorplanView(Sh4uView):
         for point in plan["points"]:
             entity_ref = point.get("entityRef") or point.get("entityId")
             entity_id = refs.entity_id_for_ref(self.hass, entity_ref)
-            if entity_id is None:
+            if not home.can_read(entity_id):
                 continue
             body.append(
                 {
@@ -1440,7 +1478,7 @@ class FloorplanView(Sh4uView):
                     "entityId": entity_id,
                     "x": point.get("x"),
                     "y": point.get("y"),
-                    **floorplan_style(self.hass, point, owner_ref=entity_ref, strict=False),
+                    **floorplan_style(self.home_for(request), point, owner_ref=entity_ref, strict=False),
                 }
             )
         areas = ar.async_get(self.hass)
@@ -1453,7 +1491,7 @@ class FloorplanView(Sh4uView):
                 "roomId": area_id,
                 "x": marker.get("x"),
                 "y": marker.get("y"),
-                **floorplan_style(self.hass, marker, room=True, strict=False),
+                **floorplan_style(self.home_for(request), marker, room=True, strict=False),
             })
         entity_refs = set()
         for marker in [*body, *rooms]:
@@ -1472,7 +1510,7 @@ class FloorplanView(Sh4uView):
                 entities.append(view)
         return web.json_response(
             {
-                "image": f"{USER_URL}/{plan['image']}" if plan["image"] else None,
+                "image": f"{API_BASE}/floorplan/image" if plan["image"] else None,
                 "points": body,
                 "rooms": rooms,
                 "entities": entities,
@@ -1517,7 +1555,7 @@ class FloorplanView(Sh4uView):
                         "entityRef": entity_ref,
                         "x": round(x, 2),
                         "y": round(y, 2),
-                        **floorplan_style(self.hass, bod, owner_ref=entity_ref),
+                        **floorplan_style(self.home_for(request), bod, owner_ref=entity_ref),
                     }
                 )
 
@@ -1545,7 +1583,7 @@ class FloorplanView(Sh4uView):
                     "roomId": room_id,
                     "x": round(x, 2),
                     "y": round(y, 2),
-                    **floorplan_style(self.hass, marker, room=True),
+                    **floorplan_style(self.home_for(request), marker, room=True),
                 })
         await settings.set_floorplan_markers(ocistene, clean)
         self.hass.bus.async_fire(DASHBOARD_EVENT, {
@@ -1600,6 +1638,25 @@ class FloorplanImageView(Sh4uView):
     MAX_BYTU = 8 * 1024 * 1024
 
     @handler
+    async def get(self, request: web.Request) -> web.Response:
+        filename = self.settings.floorplan.get("image") if self.settings else None
+        if not isinstance(filename, str) or not filename.startswith("pudorys-"):
+            raise ApiError("Chybí obrázek.", 404, "missing_image")
+        try:
+            content, ext = await self.hass.async_add_executor_job(
+                floorplan_files.read_image,
+                {"plan": Path(self.hass.config.path(USER_DIR))},
+                {"source": "plan", "path": filename},
+            )
+        except ValueError as err:
+            raise ApiError("Chybí obrázek.", 404, "missing_image") from err
+        mime = "image/jpeg" if ext == "jpg" else f"image/{ext}"
+        return web.json_response(
+            {"data": f"data:{mime};base64," + base64.b64encode(content).decode("ascii")},
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @handler
     @admin
     async def post(self, request: web.Request) -> web.Response:
         settings = self.settings
@@ -1636,6 +1693,8 @@ class FloorplanImageView(Sh4uView):
             if len(obsah) > self.MAX_BYTU:
                 raise ApiError("Obrázek je větší než 8 MB.")
 
+        if floorplan_files.image_extension(obsah) != pripona:
+            raise ApiError("Neplatný formát obrázku.")
         slozka = Path(self.hass.config.path(USER_DIR))
         nazev = f"pudorys-{hashlib.sha256(obsah).hexdigest()[:16]}.{pripona}"
 
@@ -1668,7 +1727,7 @@ class FloorplanImageView(Sh4uView):
 
         await self.hass.async_add_executor_job(uklidit)
 
-        return web.json_response({"ok": True, "image": f"{USER_URL}/{nazev}"})
+        return web.json_response({"ok": True, "image": f"{API_BASE}/floorplan/image"})
 
 
 # Kolik bloků a kolik dlaždic v bloku má ještě smysl. Nad tím už to není
@@ -1734,10 +1793,11 @@ FLOORPLAN_ACTIONS = frozenset({
 
 
 def floorplan_style(
-    hass: HomeAssistant, raw: dict, *, owner_ref: str | None = None,
+    home: Home, raw: dict, *, owner_ref: str | None = None,
     room: bool = False, strict: bool = True,
 ) -> dict:
     """Validated presentation and gesture actions; HA resolves all targets."""
+    hass = home.hass
     style = tile_style(raw)
     scale = raw.get("scale", 100)
     if (not isinstance(scale, (int, float)) or isinstance(scale, bool)
@@ -1762,7 +1822,7 @@ def floorplan_style(
     if feedback != "none":
         resolved = refs.normalize_ref(hass, feedback_ref) if feedback_ref else None
         entity_id = refs.entity_id_for_ref(hass, resolved) if resolved else None
-        state = hass.states.get(entity_id) if entity_id else None
+        state = hass.states.get(entity_id) if entity_id and home.can_read(entity_id) else None
         if state is None or (feedback == "light_color" and state.domain != "light"):
             if strict:
                 raise ApiError("Pro zvýraznění vyberte existující světlo nebo entitu.")
@@ -1799,14 +1859,14 @@ def floorplan_style(
         target_ref = action.get("entityRef") or owner_ref
         resolved = refs.normalize_ref(hass, target_ref) if target_ref else None
         entity_id = refs.entity_id_for_ref(hass, resolved) if resolved else None
-        state = hass.states.get(entity_id) if entity_id else None
+        state = hass.states.get(entity_id) if entity_id and home.can_read(entity_id) else None
         if state is None:
             if strict:
                 raise ApiError("Cíl akce už neexistuje.")
             clean_actions[gesture] = {"mode": "none"}
             continue
         if mode != "details":
-            view = Home(hass).entity(entity_id)
+            view = home.entity(entity_id)
             try:
                 capability.resolve_action(
                     view["capability"].get("kind", "unsupported"),
@@ -2089,7 +2149,8 @@ class FavoritesView(Sh4uView):
                 raise ApiError("Neplatný seznam.")
             # Co už v Home Assistantu není, se tiše vynechá.
             entity_ref = refs.normalize_ref(self.hass, item)
-            if entity_ref is not None:
+            if entity_ref is not None and self.home_for(request).can_read(
+                    refs.entity_id_for_ref(self.hass, entity_ref)):
                 ocistene.append(entity_ref)
 
         await settings.set_favorites(ocistene)
@@ -2108,12 +2169,13 @@ class ClassifyView(Sh4uView):
 
     @handler
     @technician
+    @ha_admin
     async def post(self, request: web.Request, entity_id: str) -> web.Response:
         settings = self.settings
         if settings is None:
             raise ApiError("Nastavení není k dispozici.", 503, "not_ready")
 
-        if self.hass.states.get(entity_id) is None:
+        if self.home_for(request).entity(entity_id) is None:
             raise ApiError("Zařízení už neexistuje.", 404, "unknown_entity")
 
         payload = await self.body(request)
@@ -2140,7 +2202,7 @@ class FavoriteView(Sh4uView):
         if settings is None:
             raise ApiError("Nastavení není k dispozici.", 503, "not_ready")
 
-        if self.hass.states.get(entity_id) is None:
+        if self.home_for(request).entity(entity_id) is None:
             raise ApiError("Zařízení už neexistuje.", 404, "unknown_entity")
 
         pridano = await settings.toggle_favorite(self.entity_ref(entity_id))
