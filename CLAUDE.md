@@ -76,10 +76,14 @@ podle okolí souboru.
 2. Pokud přibyl HA command, aktualizuj `docs/HA_COMPATIBILITY.md`.
 3. Pokud se mění chování pro uživatele, aktualizuj `CHANGELOG.md` a verzi na
    všech třech místech: `manifest.json`, `const.py`, `frontend/version.js`.
-4. Commit a push, ať je postup dostupný z jiného počítače.
-5. Počkej, až je kontrola zelená. Teprve pak hlas hotovo.
-6. Označ verzi tagem `vX.Y.Z` a pošli ho. Vydání na GitHubu se vytvoří samo
-   a HACS podle něj nabídne aktualizaci.
-
-Bez tagu zákazník aktualizaci nedostane. HACS čte čísla verzí z vydání, ne
-z tagů ani z manifestu.
+4. Změny pošli přes pull request. Po úspěšných kontrolách ho sluč do hlavní
+   větve a ověř kontroly i na větvi main.
+5. Při změně nadstavby vytvoř značku vX.Y.Z z ověřeného commitu main
+   a pošli ji na GitHub. Již vydanou značku nikdy nepřesouvej.
+6. Před ukončením práce ověř, že běh Vydání uspěl a GitHub Releases
+   označuje jako Latest veřejné stabilní vydání se stejnou verzí jako
+   manifest na main. Zkontroluj také manifest ve vydaném archivu.
+   Pokud se měnily jen nástroje nebo dokumentace a vydaný balíček
+   je aktuální, ověř shodu bez vytváření duplicitního vydání.
+7. Uveď odkaz na vydání. Instalaci do konkrétní domácnosti potvrď
+   pouze po jejím samostatném ověření.
