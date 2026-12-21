@@ -106,7 +106,7 @@ export const t = {
     session:
       "Přihlášení vypršelo. Načtěte stránku znovu, Home Assistant vás " +
       "přihlásí sám.",
-    forbidden: "Tohle smí měnit jen účet správce.",
+    forbidden: "K této akci nemáte oprávnění.",
     missing:
       "Tuhle část aplikace váš Home Assistant nezná. Aktualizujte " +
       "Smarthome4u v HACS a restartujte Home Assistant.",
@@ -499,11 +499,11 @@ export const t = {
     account: "Účet",
     unknownUser: "Neznámý uživatel",
     youAreAdmin: "Jste správce domácnosti. Můžete měnit vše.",
-    youAreTechnician: "Máte plné ovládání a vlastní upravitelnou plochu.",
+    youAreTechnician: "Můžete upravovat vlastní i sdílené plochy.",
     technician: "Plné zobrazení a úpravy",
     technicianHint:
-      "Výchozí pro každý účet. Vypnutím zobrazíte jen základní ovládání; " +
-      "znovu ho zapnete tady v nastavení.",
+      "Vypnutím zobrazíte jen základní ovládání. Plné zobrazení " +
+      "znovu zapnete tady v nastavení.",
     theme: "Vzhled",
     themeHint:
       "Platí pro tohle zařízení. Tablet na zdi může být tmavý a telefon " +
@@ -550,7 +550,7 @@ export const t = {
     admin: "Správce domácnosti",
     adminHint:
       "Tento účet spravuje systémové aktualizace a role. Ostatní účty " +
-      "mají ve výchozím stavu plné úpravy své plochy a domácnosti.",
+      "mohou ve výchozím stavu upravit vlastní plochu.",
     adminAccount: "Účet správce",
     adminChanged: "Správce změněn.",
     roles: "Přístup techniků",

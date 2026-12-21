@@ -2,6 +2,13 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.20.19]
+
+- Nadstavba respektuje oprávnění HA ke čtení i ovládání zařízení. Služby dostávají identitu přihlášeného uživatele.
+- Výchozí účet upravuje vlastní plochu. Roli technika je třeba přidělit znovu. Zásahy do konfigurace navíc vyžadují správce HA.
+- Obrázek půdorysu se načítá po přihlášení. Po aktualizaci restartujte HA.
+- Kontroly GitHubu ověřují konfigurace editorů, závislosti a zdroj vydání.
+
 ## [0.20.18]
 
 - Po volbě „Jedno zařízení“ se nejdřív otevře výběr zařízení. Seznam lze

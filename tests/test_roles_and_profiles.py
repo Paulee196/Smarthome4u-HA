@@ -246,3 +246,14 @@ async def test_technician_cannot_change_ha_configuration(hass: HomeAssistant) ->
     request = {"hass_user": SimpleNamespace(id="installer", is_admin=False)}
     assert (await api.DeviceView(hass).post(request, "missing")).status == 403
     assert (await api.AutomationsView(hass).post(request)).status == 403
+
+
+async def test_private_dashboard_never_becomes_public_default(hass: HomeAssistant) -> None:
+    settings = Settings(hass)
+    await settings.load()
+    settings.data["dashboards"] = [
+        {"id": "private", "ownerId": "alice", "name": "Private", "template": "blank"}
+    ]
+    assert not settings.dashboards_for("bob", "user")
+    settings.dashboards.append({"id": "shared", "name": "Shared", "template": "blank"})
+    assert [item["id"] for item in settings.dashboards_for("bob", "user")] == ["shared"]

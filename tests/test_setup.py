@@ -1285,3 +1285,16 @@ async def test_migrace_dozene_reference_po_startu(
     client = await hass_client()
     model = await (await client.get("/api/smarthome4u/model")).json()
     assert [e["id"] for e in model["favorites"]] == ["light.jina"]
+
+
+async def test_floorplan_requires_login(
+    hass: HomeAssistant, frontend_je_pripraveny, hass_client_no_auth
+) -> None:
+    assert await async_setup_component(hass, "http", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="Smarthome4u", unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_client_no_auth()
+    response = await client.get("/api/smarthome4u/floorplan/image")
+    assert response.status == 401

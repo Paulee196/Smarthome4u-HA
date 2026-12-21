@@ -3,8 +3,16 @@
 Zdroj pravdy o stavu projektu. Aktualizuje se po každé dokončené části, aby se
 dalo navázat z jakéhokoliv počítače.
 
-**Poslední aktualizace:** 18. 12. 2026
-**Aktuální verze v kódu:** 0.20.18
+**Poslední aktualizace:** 21. 12. 2026
+**Aktuální verze v kódu:** 0.20.19
+
+## Oprávnění a vydávání 0.20.19
+
+- [x] Čtení i ovládání podle účtu HA, omezené výchozí role a přihlášené načítání půdorysu.
+- [x] Testy přístupu k entitám, službám a správě domácnosti.
+- [x] Hlavní větev přijímá změny přes pull request po šesti kontrolách. Značku verze vytváří správce z aktuálního main. Vydání znovu spustí testy.
+- [x] Před otevřením cizí větve v editoru nebo AI nástroji zkontrolujte na GitHubu změny v pokynech, konfiguraci editorů, skriptech a workflows. Automatická kontrola pokrývá vybrané cesty a instalační skripty.
+
 
 ## Výběr zařízení a rozlišení karet 0.20.18
 

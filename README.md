@@ -79,9 +79,13 @@ Core i Supervised.
 V **Možnostech** integrace jde vypnout schování lišty Home Assistantu i
 automatické přistání po přihlášení. Ve výchozím stavu je obojí zapnuté.
 
-Každý účet má ve výchozím stavu plné zobrazení a vlastní upravitelnou plochu.
-V Nastavení / Účet lze přepnout na základní ovládání. Správce může účet
-výslovně omezit. Systémové volby a role mění jen správce.
+Od 0.20.19 má běžný účet vlastní upravitelnou plochu a přístup k zařízením
+podle oprávnění v Home Assistantu. Správce nadstavby může přidělit roli
+technika pro úpravy sdílených ploch. Změny konfigurace HA navíc vyžadují
+správce Home Assistantu. Při přechodu ze starší verze znovu přidělte
+technika důvěryhodným účtům, které dříve používaly výchozí plný přístup.
+Po aktualizaci restartujte HA, aby přestal nabízet starou veřejnou cestu
+k půdorysu. Původní soubory v adresáři www zůstávají veřejné přes /local.
 Kiosk režim se nastavuje pro každý účet zvlášť v Nastavení / Vzhled.
 Plocha Smarthome4u je samostatný panel. V Home Assistantu zůstávají nativní
 zařízení, místnosti, scény a automatizace; rozvržení plochy se do Lovelace
