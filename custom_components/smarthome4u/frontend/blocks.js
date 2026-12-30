@@ -1623,7 +1623,7 @@ function jednaEntita(ctx, block) {
   if (!entity) return ramec(block.title || t.blocks.entity, "devices",
     emptyState(block.entityRef ? t.favorites.unavailableInBlock : t.editor.chooseEntity));
   const tile = card(entity, { size: "xl", editing: ctx.editing, gestures: block,
-    appearance: { icon: block.icon, color: block.color } });
+    appearance: { label: block.title || entity.name, icon: block.icon, color: block.color } });
   if (ctx.editing) for (const control of tile.querySelectorAll("button, input, select")) {
     control.disabled = true;
   }

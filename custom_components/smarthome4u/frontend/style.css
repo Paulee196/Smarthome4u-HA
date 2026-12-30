@@ -4037,3 +4037,31 @@ ha-icon.icon { --mdc-icon-size: 100%; display: inline-flex; }
 .dashboard-stage--mobile-editor .dashboard-stage__card-tools { flex-wrap:wrap; }
 .dashboard-stage--mobile-editor .dashboard-stage__card-tools .button { min-width:0; }
 .header__dashboards:not([hidden]) { display: block; }
+/* Samostatnou entitu vykreslíme jen jednou, bez druhého rámečku a nadpisu. */
+.dashboard-block.dashboard-block--type-entity {
+  padding:0; border:0; background:transparent; box-shadow:none; gap:0;
+}
+.dashboard-block--type-entity > .panel__head { display:none; }
+.dashboard-block--type-entity > .cards { grid-template-columns:minmax(0,1fr); height:100%; }
+.dashboard-block--type-entity .card.card--xl {
+  grid-column:1; min-height:var(--sh-phone-unit); border-radius:var(--sh-radius-lg);
+}
+.dashboard-block--type-entity .card.card--xl .card__hit {
+  min-height:var(--sh-phone-unit); padding:var(--sh-gap-md);
+  padding-inline-end:var(--sh-touch-target); gap:var(--sh-gap-xs); flex-grow:1;
+}
+.dashboard-block--type-entity .card.card--xl .card__icon .icon { width:var(--sh-brand-mark); height:var(--sh-brand-mark); }
+.dashboard-block--type-entity .card.card--xl .card__name { margin-top:var(--sh-gap-xs); font-size:var(--sh-size-md); }
+.dashboard-block--type-entity .card.card--xl .supplementary {
+  border-top:var(--sh-hairline) solid var(--sh-border); margin-inline:var(--sh-gap-md);
+  padding:var(--sh-gap-sm) 0; font-size:var(--sh-size-sm);
+}
+.dashboard-block--type-entity .card.card--xl .card__ovladani { padding:0 var(--sh-gap-md) var(--sh-gap-md); }
+.dashboard-stage--stacked .phone-entity > .dashboard-block--type-entity { height:100%; }
+.dashboard-stage--stacked .phone-entity .dashboard-stage__compact { height:100%; }
+.dashboard-stage--stacked .phone-entity .dashboard-compact__tile .card__hit { padding-inline-end:var(--sh-touch-target); }
+@media(min-width:1000px) {
+  .header { align-items:center; padding-top:var(--sh-gap-md); padding-bottom:var(--sh-gap-md); }
+  .header__left { flex-direction:row;align-items:center;gap:var(--sh-gap-md); }
+  .view:has(.easy-modes) { gap:var(--sh-gap-md); }
+}

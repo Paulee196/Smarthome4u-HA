@@ -1302,3 +1302,18 @@ async def test_floorplan_requires_login(
     client = await hass_client_no_auth()
     response = await client.get("/api/smarthome4u/floorplan/image")
     assert response.status == 401
+
+
+def test_studio_action_and_icon_settings() -> None:
+    """Named icon packs and declarative commands survive, invalid actions stay inert."""
+    from custom_components.smarthome4u.api import dashboard_tile_style
+
+    target = {"action": "perform-action", "command": "brightness",
+              "entityRef": "entity:light.bedside", "value": 35, "confirmation": True}
+    config = {"icon": "mdi:lightbulb", "tapAction": "toggle", "holdAction": target,
+              "doubleTapAction": {"action": "navigate", "dashboard": "evening", "confirmation": False}}
+    assert dashboard_tile_style(config) == config
+    assert dashboard_tile_style({"icon": "phu:bulb-classic"}) == {"icon": "phu:bulb-classic"}
+    assert dashboard_tile_style({"icon": "https://example.invalid/icon.svg"}) == {}
+    for bad in ({"command": "unknown"}, {"value": 110}, {"value": True}):
+        assert dashboard_tile_style({"holdAction": {**target, **bad}}) == {"holdAction": "none"}
