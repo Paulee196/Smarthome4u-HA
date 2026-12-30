@@ -39,7 +39,7 @@ const tag='smarthome4u-panel-v'+version.replaceAll('.','-');
   for(const type of types){
     model.board={columns:4,blocks:[]};
     await page.goto('http://localhost:43622/smarthome4u');
-    await l('#uprava-button').click();
+    await l('#dashboard-picker').selectOption('__studio__');
     const item=l('.dashboard-studio__type[data-type="'+type+'"]');
     await item.waitFor();
     assert.equal(await l('.dashboard-studio__type').count(),types.length);
@@ -93,7 +93,7 @@ const tag='smarthome4u-panel-v'+version.replaceAll('.','-');
       await page.reload();
       await page.getByText('Moje plocha',{exact:true}).first().click();
       await l('.dashboard-stage__card .card.accent-amber').first().waitFor({state:'attached'});
-      await l('#uprava-button').click();
+      await l('#dashboard-picker').selectOption('__studio__');
       await l('.dashboard-stage__card-tools button').first().click();
       const change=l('.device-source .device-picker');
       await change.locator('input').fill('napeti chodba');
@@ -104,7 +104,7 @@ const tag='smarthome4u-panel-v'+version.replaceAll('.','-');
         await l('#uprava-button').click();
         await l('.easy-modes').waitFor();
         await page.setViewportSize({width:1280,height:800});
-        await l('#uprava-button').click();
+        await l('#dashboard-picker').selectOption('__studio__');
         await l('.dashboard-studio__tab').first().waitFor();
         await page.setViewportSize({width,height:800});
       }

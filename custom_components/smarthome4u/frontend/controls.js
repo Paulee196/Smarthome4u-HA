@@ -31,8 +31,8 @@ const watchers = new Map();
    modelu, aby ovládací panel mohl nabídnout hvězdičku. */
 let stav = { favorites: [], admin: false, refresh: null };
 
-export function nastavitOblibene(favorites, admin, refresh) {
-  stav = { favorites: favorites || [], admin: Boolean(admin), refresh };
+export function nastavitOblibene(favorites, admin, refresh, context) {
+  stav = { favorites: favorites || [], admin: Boolean(admin), refresh, context };
 }
 
 export function watch(entityId, update) {
@@ -123,45 +123,180 @@ const gestures = [
 
 function tileActions(entity, settings, customTap = false) {
   const kind = entity?.capability?.kind;
+  if (!entity) {
+    const choices = ["none", "perform-action", "navigate"];
+    const actions = Object.fromEntries(gestures.map(([key]) => {
+      const mode = settings[key]?.action;
+      return [key, choices.includes(mode) ? mode : "none"];
+    }));
+    return { actions, choices };
+  }
   const primary = customTap || PRIMARY[kind] || hasExtraControls(entity || {});
   const direct = ["light", "switch", "fan", "automation"].includes(kind);
   const choices = [
     ...(primary ? ["default"] : []), "more-info", "details",
-    ...(direct ? ["toggle", "turn_on", "turn_off"] : []), "none",
+    ...(direct ? ["toggle", "turn_on", "turn_off"] : []), "perform-action", "navigate", "none",
   ];
   const defaults = { tapAction: primary ? "default" : "more-info",
     doubleTapAction: "details", holdAction: "more-info" };
   const actions = {};
   for (const [key] of gestures) {
-    const value = settings[key] ?? defaults[key];
+    const value = settings[key]?.action ?? settings[key] ?? defaults[key];
     actions[key] = choices.includes(value) ? value : value === "default" ? defaults[key] : "none";
   }
   return { actions, choices };
 }
 
+function commandsFor(entity) {
+  const cap = entity?.capability || {};
+  const power = ["toggle", "turn_on", "turn_off"];
+  return ({
+    light: [...power, ...(cap.dimmable ? ["brightness"] : [])],
+    switch: power, automation: [...power, "run"],
+    fan: [...power, ...(cap.speed ? ["speed"] : [])],
+    cover: ["open", "close", "stop", ...(cap.position ? ["position"] : [])],
+    climate: ["temperature"], number: ["set"], button: ["press"],
+    media_player: ["play", "pause", "stop"], timer: ["start", "pause", "cancel"],
+    scene: ["activate"], script: ["run", "stop"],
+  })[cap.kind] || [];
+}
+
+function actionTargets() {
+  const ctx = stav.context;
+  if (!ctx) return [];
+  return [...new Map([...ctx.allEntities(), ...(ctx.model.scenes || []),
+    ...(ctx.model.sceneChoices || [])].filter(e => e.id && e.canControl !== false && commandsFor(e).length)
+    .map(e => [ctx.entityRef(e), e])).values()];
+}
+
 export function gestureFields(entity, settings, change) {
   const { actions, choices } = tileActions(entity, settings);
   const labels = { ...t.floorplan.actionModes, default: t.editor.gestureDefault,
+    "perform-action": t.editor.customAction, navigate: t.editor.dashboardAction,
     "more-info": t.editor.moreInfo, details: t.editor.localDetail };
   const fields = h("div", { class: "stack tile-gestures" }, h("h3", { text: t.editor.gestureTitle }));
-  const inputs = {};
+  const values = {};
+  const ctx = stav.context;
   for (const [key, name] of gestures) {
     const input = selectInput(choices.map(value => ({ value, label: labels[value] })), actions[key]);
     input.dataset.gesture = key;
-    inputs[key] = input;
-    if (change) input.addEventListener("change", () => change({ [key]: input.value }));
-    fields.append(field(t.floorplan.gestures[name], input));
+    const sub = h("div", { class: "stack gesture-settings" });
+    let config = typeof settings[key] === "object" && settings[key]
+      ? { ...settings[key], action: actions[key] } : { action: actions[key] };
+    const read = () => config.confirmation || ["perform-action", "navigate"].includes(config.action)
+      ? { ...config } : config.action;
+    values[key] = read();
+    const commit = () => {
+      values[key] = read();
+      change?.({ [key]: values[key] });
+    };
+    function populate() {
+      sub.replaceChildren();
+      if (config.action === "none") return;
+      if (config.action === "navigate") {
+        const boards = selectInput([{ value: "", label: t.editor.chooseTarget },
+          ...(ctx?.model.dashboards || []).map(b => ({ value: b.id, label: b.name }))], config.dashboard || "");
+        boards.onchange = () => { config.dashboard = boards.value; commit(); };
+        sub.append(field(t.editor.dashboardAction, boards));
+      }
+      if (config.action === "perform-action") {
+        const targets = actionTargets();
+        const target = targets.find(e => ctx.entityRef(e) === config.entityRef);
+        const picker = selectInput([{ value: "", label: t.editor.chooseTarget },
+          ...targets.map(e => ({ value: ctx.entityRef(e), label: e.name + " · " + e.id }))], target ? config.entityRef : "");
+        picker.onchange = () => {
+          config = { action: "perform-action", entityRef: picker.value, confirmation: true };
+          populate(); commit();
+        };
+        if (targets.length > 10) {
+          const search = textInput("", t.editor.findTarget);
+          search.type = "search";
+          search.setAttribute("aria-label", t.editor.findTarget);
+          const fold = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+          search.oninput = () => {
+            const query = fold(search.value.trim());
+            for (const option of picker.options) {
+              option.hidden = Boolean(option.value && !option.selected && !fold(option.textContent).includes(query));
+            }
+          };
+          sub.append(search);
+        }
+        sub.append(field(t.editor.targetEntity, picker));
+        if (target) {
+          const commands = commandsFor(target);
+          const command = selectInput([{ value: "", label: t.editor.chooseAction },
+            ...commands.map(value => ({ value, label: t.editor.commandNames[value] }))], config.command || "");
+          command.onchange = () => {
+            config.command = command.value;
+            delete config.value;
+            if (["brightness", "position", "speed"].includes(config.command)) config.value = 50;
+            if (["temperature", "set"].includes(config.command)) {
+              const initial = config.command === "temperature"
+                ? target.attributes?.temperature ?? target.attributes?.current_temperature ?? 21
+                : target.state;
+              config.value = Number.isFinite(Number(initial)) ? Number(initial) : 0;
+            }
+            populate(); commit();
+          };
+          sub.append(field(t.editor.command, command));
+          if (config.value != null) {
+            const percent = ["brightness", "position", "speed"].includes(config.command);
+            const value = h("input", { type: "number", class: "input", value: config.value,
+              min: percent ? 0 : -1000000, max: percent ? 100 : 1000000, step: percent ? 1 : "any", required: true });
+            value.onchange = () => {
+              if (!value.reportValidity()) return;
+              config.value = Number(value.value); commit();
+            };
+            sub.append(field(t.editor.commandValue, value));
+          }
+        }
+      }
+      const confirm = h("input", { type: "checkbox", checked: config.confirmation });
+      confirm.onchange = () => { config.confirmation = confirm.checked; commit(); };
+      sub.append(h("label", { class: "row" }, [confirm, t.editor.confirmGesture]));
+    }
+    input.onchange = () => {
+      config = { action: input.value, confirmation: input.value === "perform-action" };
+      populate(); commit();
+    };
+    populate();
+    fields.append(field(t.floorplan.gestures[name], input), sub);
   }
-  return { fields, read: () => Object.fromEntries(gestures.map(([key]) => [key, inputs[key].value])) };
+  return { fields, read: () => ({ ...values }) };
+}
+
+function customGesture(config) {
+  const ctx = stav.context;
+  const missing = () => toast(t.editor.unavailableTarget, true);
+  if (config?.action === "navigate") {
+    const board = ctx?.model.dashboards?.find(b => b.id === config.dashboard);
+    if (!board) return missing();
+    if (!config.confirmation || window.confirm(t.editor.confirmRun(board.name, t.editor.dashboardAction))) {
+      ctx.selectDashboard(board.id);
+    }
+    return;
+  }
+  const target = ctx?.entityByRef(config?.entityRef);
+  if (!target || target.canControl === false || !target.available ||
+      !commandsFor(target).includes(config.command)) return missing();
+  const label = t.editor.commandNames[config.command] + (config.value != null ? " · " + config.value : "");
+  if (config.confirmation && !window.confirm(t.editor.confirmRun(target.name + " · " + target.id, label))) return;
+  return send(target, config.command, config.value);
 }
 
 export function bindTileActions(hit, current, settings = {}, customTap) {
   const { actions } = tileActions(current(), settings, Boolean(customTap));
+  // Gestures on a panel must never fire a second command behind a native control.
+  const nested = event => !current() && event.target !== hit &&
+    event.target.closest("button, a, input, select, textarea, [role=button], .card, summary, video, [contenteditable]");
   let tap, hold, origin, suppress = false, second = false;
   const run = key => {
     const entity = current();
     const action = actions[key];
     if (hit.disabled || action === "none") return;
+    if (action === "perform-action" || action === "navigate") return customGesture(settings[key]);
+    if (settings[key]?.confirmation && !window.confirm(t.editor.confirmRun(entity.name,
+      t.editor.commandNames[action] || t.floorplan.actionModes[action] || t.editor.gestureDefault))) return;
     if (action === "more-info") return moreInfo(entity);
     if (action === "details" || entity.canControl === false) return openControls(entity);
     if (!entity.available) return;
@@ -177,7 +312,7 @@ export function bindTileActions(hit, current, settings = {}, customTap) {
     origin = null;
   };
   hit.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || e.isPrimary === false) return;
+    if (nested(e) || e.button !== 0 || e.isPrimary === false) return;
     cancel();
     suppress = false;
     second = Boolean(tap);
@@ -208,8 +343,10 @@ export function bindTileActions(hit, current, settings = {}, customTap) {
     e.preventDefault();
   });
   hit.addEventListener("click", e => {
+    if (nested(e)) return;
     if (!e.detail) return run("tapAction");
     if (suppress) return;
+    if (actions.doubleTapAction === "none") return run("tapAction");
     if (second || tap) {
       second = false;
       clearTimeout(tap);
@@ -297,7 +434,7 @@ export function card(entity, volby = {}) {
   const ovladani = sOvladanim ? h("div", { class: "card__ovladani" }) : null;
   if (ovladani) children.push(ovladani);
 
-  if (!sOvladanim && ((detail && primary) || volby.detailLabel)) {
+  if (!editing && (volby.gestures || (!sOvladanim && ((detail && primary) || volby.detailLabel)))) {
     children.push(
       h("button", {
         class: "card__more",
@@ -420,7 +557,7 @@ export function row(entity, extras = [], volby = {}) {
 /* Panel s ovládáním                                                   */
 /* ------------------------------------------------------------------ */
 
-export function openControls(entity) {
+export function openControls(entity, preview = false) {
   const body = h("div", { class: "controls" });
   function render(current) {
     body.replaceChildren(...(current.available ? buildControls(current)
@@ -428,6 +565,11 @@ export function openControls(entity) {
   }
 
   render(entity);
+  if (preview) {
+    body.inert = true;
+    dialog(entity.name, body);
+    return;
+  }
   const unwatch = watch(entity.id, render);
   dialog(entity.name, body, h("div", { class: "stack" }, [
     (entity.available || ["sensor", "binary_sensor"].includes(entity.capability?.kind)) &&

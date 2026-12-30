@@ -228,3 +228,9 @@ Jediný odkaz ven vede na **poskytovatele služby** při přihlášení přes je
 CI instaluje skutečný Home Assistant a ověřuje, že se všechny moduly načtou.
 Hassfest kontroluje manifest. Zelená kontrola tedy znamená, že napojení
 existuje.
+
+## 0.21.0
+
+Volba plochy používá volitelný parametr board interního modelu. Backend kontroluje seznam viditelných ploch účtu. Gesta používají existující ActionView a capability.resolve_action s oprávněním aktuálního uživatele. Složitější automatizace spouštějte přes entitu script.
+
+Ikony zadávané jako sada:název vykresluje frontendový prvek ha-icon. Jde o součást frontendu HA. Vlastní sady vyžadují registraci v načteném frontendu. Pokud konkrétní sada chybí, vyberte vestavěný symbol. Ověřeno na simulovaném panelu, ověření proti živému HA zůstává otevřené.

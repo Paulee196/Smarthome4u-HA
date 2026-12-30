@@ -134,8 +134,29 @@ function zapamatovane(path) {
   return slib;
 }
 
+let profileUser;
+const profileKey = () => "sh4u.board." + JSON.stringify([profileUser,
+  window.innerWidth < 700 ? "phone" : window.innerWidth >= 1450 ? "desktop" : "tablet"]);
+function preferredBoard() {
+  try { return profileUser && localStorage.getItem(profileKey()); }
+  catch { return null; }
+}
+function rememberBoard(id) {
+  if (!profileUser) return;
+  try {
+    if (id) localStorage.setItem(profileKey(), id);
+    else localStorage.removeItem(profileKey());
+  } catch { /* Soukromé okno. */ }
+}
+
 export const api = {
-  model: (initial = false) => request("GET", initial ? "model?initial=1" : "model"),
+  setProfileUser: id => { profileUser = id; },
+  model: async (initial = false) => {
+    const id = preferredBoard();
+    const model = await request("GET", id ? "model?board=" + enc(id) : initial ? "model?initial=1" : "model");
+    if (id && model.preset !== id && preferredBoard() === id) rememberBoard(null);
+    return model;
+  },
   weather: () => request("GET", "weather"),
   section: (kind) => request("GET", `sections/${enc(kind)}`),
   entitiesBatch: (ids) => request("POST", "entities/batch", { ids }),
@@ -175,8 +196,17 @@ export const api = {
   selectFloorplanFile: (file) => request("POST", "floorplan/image", { file }),
   settings: () => request("GET", "settings"),
   saveSettings: (body) => request("POST", "settings", body),
-  setPreset: (preset) => request("POST", "preset", { preset }),
-  dashboardCatalog: (body) => request("POST", "dashboards", body),
+  setPreset: async (preset) => {
+    const result = await request("POST", "preset", { preset });
+    rememberBoard(preset);
+    return result;
+  },
+  dashboardCatalog: async (body) => {
+    const result = await request("POST", "dashboards", body);
+    if (body.action === "create" || body.action === "restoreOverview") rememberBoard(result.id);
+    if (body.action === "delete" && body.id === preferredBoard()) rememberBoard(null);
+    return result;
+  },
   setRole: (id, role) => request("POST", `roles/${enc(id)}`, { role }),
   system: () => request("GET", "system"),
   installUpdate: (id) => request("POST", `system/update/${enc(id)}`, {}),

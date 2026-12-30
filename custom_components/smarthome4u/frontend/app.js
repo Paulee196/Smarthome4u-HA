@@ -134,7 +134,8 @@ const ctx = {
 /* Start                                                               */
 /* ------------------------------------------------------------------ */
 
-export function mount(root) {
+export function mount(root, userId) {
+  api.setProfileUser(userId);
   el = {
     notice: root.getElementById("notice"),
     view: root.getElementById("view"),
@@ -148,6 +149,11 @@ export function mount(root) {
   // Kdyby některý prvek chyběl, nesmí to shodit celý start. Radši ať
   // chybí jeden popisek než aby zůstala prázdná obrazovka.
   if (el.picker) el.picker.addEventListener("change", () => {
+    if (el.picker.value === "__studio__") {
+      el.picker.value = state.model.preset;
+      ctx.startEditing();
+      return;
+    }
     bezpecne(selectDashboard(el.picker.value));
   });
   if (el.edit) {
@@ -244,7 +250,7 @@ function bezpecne(slib) {
 /** Úprava plochy. Patří do hlavičky, ne zahrabaná v nastavení. */
 function paintUpravit() {
   if (!el.edit) return;
-  el.edit.hidden = state.route !== "home" || !state.model?.canEditDashboard;
+  el.edit.hidden = state.route !== "home" || !state.model?.canEditDashboard || (!state.editing && !!el.picker && !!state.model.dashboards?.length);
   const label = state.editing ? t.editor.done : t.editor.edit;
   el.edit.replaceChildren(icon(state.editing ? "check" : "edit"),
     h("span", { text: label }));
@@ -274,7 +280,7 @@ function navigate(route) {
 async function selectDashboard(id) {
   if (!state.model?.dashboards?.some((board) => board.id === id)) return;
   try {
-    if (id !== state.model.preset) await api.setPreset(id);
+    await api.setPreset(id);
     state.editing = false;
     state.route = "home";
     window.history.replaceState(null, "", `${window.location.pathname}#/home`);
@@ -331,7 +337,11 @@ function paintNav() {
     el.picker.replaceChildren(...dashboards.map((board) =>
       h("option", { value: board.id, text: board.name })));
     el.picker.value = state.model?.preset || "";
-    el.picker.hidden = state.route !== "home" || dashboards.length < 2;
+    if (state.model?.canEditDashboard && !state.editing) {
+      el.picker.append(h("option", { value: "__studio__", text: t.editor.edit }));
+    }
+    el.picker.hidden = state.route !== "home" || state.editing || !dashboards.length ||
+      (dashboards.length < 2 && !state.model?.canEditDashboard);
   }
 }
 
@@ -429,6 +439,7 @@ async function loadModel({ stillCurrent } = {}) {
       (state.model.favorites || []).map((e) => e.ref || e.id),
       true,
       loadModel,
+      { ...ctx, selectDashboard },
     );
 
     // Zvětšené ovládání pro starší uživatele a nástěnné panely.

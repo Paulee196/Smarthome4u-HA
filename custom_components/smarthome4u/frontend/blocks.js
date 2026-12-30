@@ -12,7 +12,7 @@
 import { api } from "./api.js";
 import { devicePicker } from "./picker.js";
 import { cardSetup, entityChoices, CONFIGURABLE_CARDS, configuredCardTitle } from "./card-setup.js";
-import { COLORS, ICONS } from "./appearance.js";
+import { COLORS, iconPicker } from "./appearance.js";
 import { describeState, t } from "./i18n.js";
 import { card, openControls, watch, gestureFields, bindTileActions } from "./controls.js";
 import { povolitPretahovani, ATRIBUT_KLICE } from "./dnd.js";
@@ -331,7 +331,7 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
   const preset = ctx.model.preset || "overview";
   const narrow = window.innerWidth < 700;
   const mobileEditor = ctx.editing && narrow;
-  const stacked = narrow;
+  const stacked = narrow || (ctx.editing && editorDevice === "phone");
   if (ctx.editing && !editorDevice) {
     editorDevice = narrow ? "phone" : window.innerWidth >= 1450 ? "desktop" : "tablet";
     if (narrow) editorTab = "list";
@@ -465,7 +465,7 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
       || (block.type === "entity" && block.entityRef && ctx.entityByRef(block.entityRef)?.name)
       || (block.type === "metric" && t.metrics[block.metric])
       || configuredCardTitle(block.type);
-    const compact = !mobileEditor && kompaktniKarta(ctx, block, label);
+    const compact = kompaktniKarta(ctx, block, label);
     if (compact) {
       element.append(compact);
     } else if (!ctx.editing && !isStatus) {
@@ -488,6 +488,15 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
         "button--ghost");
       if (mobileEditor) edit.prepend(icon("edit"));
       const toolbar = h("div", { class: "dashboard-stage__card-tools" }, edit);
+      if (block.type === "entity" && block.entityRef) {
+        const source = ctx.entityByRef(block.entityRef);
+        if (source) {
+          const info = button(t.editor.ellipsis, () => openControls(source, true), "button--ghost");
+          info.title = t.editor.previewDetail;
+          info.setAttribute("aria-label", t.editor.previewDetail);
+          toolbar.append(info);
+        }
+      }
       element.prepend(toolbar);
       if (mobileEditor) {
         for (const [delta, action] of [[-1, t.editor.moveEarlier], [1, t.editor.moveLater]]) {
@@ -505,7 +514,7 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
         edit.replaceChildren(icon("edit"));
       }
     }
-    if (ctx.editing && !mobileEditor) {
+    if (ctx.editing && !stacked) {
       const body = element.querySelector(".dashboard-block");
       if (body) {
         const frame = h("div", { class: "dashboard-stage__body" });
@@ -525,6 +534,50 @@ function vykreslitVolnouPlochu(root, ctx, blocks, columns) {
               cardSection = "size";
               select(block.id);
             }, () => save(blocks), syncSize) }));
+      }
+    }
+    if (stacked && block.type === "entity") {
+      const applyPhone = (w, rows) => {
+        element.classList.add("phone-entity");
+        element.style.gridColumn = "span " + w;
+        element.style.setProperty("--phone-rows", rows);
+        element.classList.toggle("dashboard-stage__card--controls", rows === 1 || w === 1);
+      };
+      if (block.phoneRows) applyPhone(block.phoneColumns || 2, block.phoneRows);
+      if (ctx.editing) {
+        const grip = h("button", { class: "phone-grip", type: "button", "aria-label": t.editor.size });
+        grip.addEventListener("pointerdown", event => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const startW = block.phoneColumns || 2;
+          const startH = block.phoneRows || (block.phoneSize === "compact" ? 1 : 2);
+          const unit = parseFloat(getComputedStyle(stage).getPropertyValue("--sh-phone-unit")) || 128;
+          let w = startW, rows = startH;
+          grip.setPointerCapture(event.pointerId);
+          grip.onpointermove = next => {
+            if (next.pointerId !== event.pointerId) return;
+            w = Math.min(2, Math.max(1, startW + Math.round(2 * (next.clientX - event.clientX) / stage.clientWidth)));
+            rows = Math.min(15, Math.max(1, startH + Math.round((next.clientY - event.clientY) / unit)));
+            applyPhone(w, rows);
+            grip.textContent = w + " × " + rows;
+          };
+          const finish = next => {
+            if (next.pointerId !== event.pointerId) return;
+            grip.onpointermove = grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = null;
+            grip.textContent = "";
+            if (next.type === "pointerup" && (w !== startW || rows !== startH)) {
+              save(blocks.map(item => item.id === block.id ? { ...item, phoneColumns: w, phoneRows: rows,
+                phoneSize: rows === 1 || w === 1 ? "compact" : "full" } : item));
+            } else if (block.phoneRows) applyPhone(startW, startH);
+            else {
+              element.classList.remove("phone-entity", "dashboard-stage__card--controls");
+              element.style.gridColumn = "";
+            }
+          };
+          grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = finish;
+        });
+        element.append(grip);
       }
     }
     elements.set(block.id, element);
@@ -719,6 +772,9 @@ function freePointer(event, id, element, positions, select, save, syncSize, move
     if (next.pointerId !== pointerId) return;
     target = move(visual, next.clientX - event.clientX, next.clientY - event.clientY) || visual;
     applyFreePosition(element, target);
+    if (element.querySelector(".dashboard-stage__compact")) {
+      element.classList.toggle("dashboard-stage__card--controls", target.h < 190 || element.clientWidth < 220);
+    }
     syncSize(target);
   }
   function stop() {
@@ -738,6 +794,9 @@ function freePointer(event, id, element, positions, select, save, syncSize, move
     if (next.pointerId !== pointerId) return;
     stop();
     applyFreePosition(element, visual);
+    if (element.querySelector(".dashboard-stage__compact")) {
+      element.classList.toggle("dashboard-stage__card--controls", visual.h < 190 || element.clientWidth < 220);
+    }
     syncSize(visual);
   }
   window.addEventListener("pointermove", onMove);
@@ -855,7 +914,18 @@ function renderStudioPanel(ctx, blocks, columns, id, roomId, tab, save, elements
       ], block.phoneSize || "full");
       input.addEventListener("change", () => save(blocks.map((item) => item.id === id
         ? { ...item, phoneSize: input.value } : item)));
-      content.append(field(t.editor.phoneCardSize, input));
+      if (block.type === "entity") {
+        const menu = (count, value) => selectInput(Array.from({ length: count }, (_, i) =>
+          ({ value: String(i + 1), label: String(i + 1) })), String(value));
+        const width = menu(2, block.phoneColumns || 2);
+        const height = menu(15, block.phoneRows || (block.phoneSize === "compact" ? 1 : 2));
+        const apply = () => save(blocks.map(item => item.id !== id ? item : {
+          ...item, phoneColumns: Number(width.value), phoneRows: Number(height.value),
+          phoneSize: width.value === "1" || height.value === "1" ? "compact" : "full",
+        }));
+        width.onchange = height.onchange = apply;
+        content.append(field(t.editor.gridWidth, width), field(t.editor.gridHeight, height));
+      } else content.append(field(t.editor.phoneCardSize, input));
     } else if (cardSection === "size" && block) {
       const element = elements.get(id);
       if (element) {
@@ -1108,6 +1178,9 @@ function jedenBlok(ctx, blok, bloky, sloupce, ulozit, onSelect, onSelectRoom, se
     obsah.classList.add("dashboard-block", "dashboard-block--" + tone,
       "dashboard-block--" + (blok.height || "normal"),
       "dashboard-block--type-" + blok.type);
+    if (ctx.editing && !["entities", "room", "auto_rooms"].includes(blok.type)) {
+      obsah.inert = true;
+    }
     if (Number.isInteger(blok.minHeight)) obsah.style.minHeight = `${blok.minHeight}px`;
     if (Number.isInteger(blok.fontSize)) {
       obsah.classList.add("dashboard-block--text-custom");
@@ -1120,6 +1193,14 @@ function jedenBlok(ctx, blok, bloky, sloupce, ulozit, onSelect, onSelectRoom, se
   }
 
   if (!ctx.editing) {
+    if (blok.type !== "entity" && Object.keys(blok.backgroundActions || {}).length) {
+      bindTileActions(obsah, () => null, blok.backgroundActions);
+      obsah.classList.add("dashboard-block--interactive");
+      obsah.tabIndex = 0;
+      obsah.addEventListener("keydown", event => {
+        if (event.target === obsah && event.key === "Enter") obsah.click();
+      });
+    }
     obsah.style.setProperty("--sirka", String(sirka));
     obsah.classList.add("plocha__blok");
     return obsah;
@@ -1273,9 +1354,7 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
       input.addEventListener("change", () => update({ subtitle: input.value.trim() }));
       return field(t.editor.subtitle, input);
     },
-    icon: () => select([{ value: "", label: t.editor.automatic },
-      ...ICONS.map((value) => ({ value, label: t.editor.icons[value] }))],
-    block.icon || "", "icon", t.editor.icon),
+    icon: () => iconPicker(block.icon, icon => update({ icon })).element,
     color: () => select(COLORS.map((value) => ({ value, label: t.editor.colors[value] })),
       block.color || "default", "color", t.editor.color),
     height: () => select([
@@ -1299,6 +1378,10 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
         h("strong", { text: active?.name || t.editor.chooseEntity }),
         devicePicker(ctx, { entities: entityChoices(ctx, "entity"), filtr: () => true,
           vybrane: block.entityRef, onVyber: entityRef => update({ entityRef }) }),
+        select([{ value: "", label: t.floorplan.actionModes.none },
+          ...ctx.allEntities().filter(e => ctx.entityRef(e) !== block.entityRef).map(e => ({
+            value: ctx.entityRef(e), label: e.name + " · " + e.id,
+          }))], block.extraRef || "", "extraRef", t.editor.extraEntity),
       ]);
     },
     mediaRef: () => {
@@ -1337,7 +1420,12 @@ function renderBlockPanel(ctx, blocks, columns, block, save, preview, roomId,
         { value: "details", label: t.editor.actionDetails },
         { value: "play_pause", label: t.editor.actionPlayPause },
       ], block.tapAction || "details", "tapAction", t.editor.singleTap));
-    } else panel.append(h("p", { class: "muted", text: t.editor.actionEntityHint }));
+    }
+    if (block.type !== "entity") {
+      panel.append(h("p", { class: "muted", text: t.editor.backgroundHint }));
+      panel.append(gestureFields(null, draft.backgroundActions || {}, patch =>
+        update({ backgroundActions: { ...draft.backgroundActions, ...patch } })).fields);
+    }
   }
   if (section === "content" || section === "all") {
     if (block.type === "entities" || block.type === "room") {
@@ -1535,9 +1623,17 @@ function jednaEntita(ctx, block) {
   if (!entity) return ramec(block.title || t.blocks.entity, "devices",
     emptyState(block.entityRef ? t.favorites.unavailableInBlock : t.editor.chooseEntity));
   const tile = card(entity, { size: "xl", editing: ctx.editing, gestures: block,
-    appearance: { icon: block.icon, color: block.color } });
+    appearance: { label: block.title || entity.name, icon: block.icon, color: block.color } });
   if (ctx.editing) for (const control of tile.querySelectorAll("button, input, select")) {
     control.disabled = true;
+  }
+  const extra = block.extraRef && ctx.entityByRef(block.extraRef);
+  if (extra) {
+    const line = h("small", { class: "muted supplementary" });
+    const refresh = next => { line.textContent = next.name + " · " + describeState(next).text; };
+    refresh(extra);
+    if (!ctx.editing) watch(extra.id, refresh);
+    tile.append(line);
   }
   return ramec(block.title || entity.name, "devices",
     h("div", { class: "cards" }, [tile]));

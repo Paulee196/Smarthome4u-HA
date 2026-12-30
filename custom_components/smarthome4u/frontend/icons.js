@@ -99,6 +99,13 @@ const BY_DEVICE_CLASS = {
 };
 
 export function icon(name, className = "icon") {
+  if (/^[a-zA-Z0-9_-]{1,40}:[a-zA-Z0-9_.-]{1,100}$/.test(name)) {
+    const glyph = document.createElement("ha-icon");
+    glyph.setAttribute("class", className);
+    glyph.setAttribute("icon", name);
+    glyph.setAttribute("aria-hidden", "true");
+    return glyph;
+  }
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("class", className);

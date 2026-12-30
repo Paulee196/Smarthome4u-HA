@@ -3,6 +3,27 @@
 import { t } from "./i18n.js";
 import { h, button, closeDialog, dialog, field, selectInput, textInput } from "./ui.js";
 
+import { icon } from "./icons.js";
+
+export function iconPicker(value = "", change) {
+  const custom = value.includes(":");
+  const list = selectInput(options(ICONS, t.editor.icons, true), custom ? "" : value);
+  const preview = h("span");
+  const input = textInput(custom ? value : "", t.editor.iconHint);
+  input.maxLength = 141;
+  input.pattern = "[a-zA-Z0-9_\\-]{1,40}:[a-zA-Z0-9_.\\-]{1,100}";
+  const read = () => input.value.trim() || list.value;
+  const draw = () => preview.replaceChildren(icon(read() || "devices"));
+  list.onchange = () => { input.value = ""; draw(); change?.(read()); };
+  input.oninput = () => { list.value = ""; draw(); };
+  input.onchange = () => { if (input.reportValidity()) change?.(read()); };
+  draw();
+  const element = h("div", { class: "stack" }, [
+    field(t.editor.icon, list), field(t.editor.customIcon, input), preview,
+  ]);
+  return { element, get value() { return read(); } };
+}
+
 export const COLORS = ["default", "mint", "blue", "violet", "amber", "rose"];
 export const ICONS = Object.keys(t.editor.icons);
 export const SIZES = ["s", "m", "l", "xl"];
@@ -15,7 +36,7 @@ const options = (keys, names, automatic = false) => [
 export function editAppearance(title, current, save, config = {}) {
   const name = textInput(current.label || "", title);
   name.maxLength = 80;
-  const glyph = selectInput(options(ICONS, t.editor.icons, true), current.icon || "");
+  const glyph = iconPicker(current.icon);
   const color = selectInput(options(COLORS, t.editor.colors), current.color || "default");
   const size = selectInput(options(SIZES, t.editor.sizes), current.size || "m");
 
@@ -24,7 +45,7 @@ export function editAppearance(title, current, save, config = {}) {
   const fields = [
     field(t.editor.label, name),
     h("p", { class: "muted", text: t.editor.labelHint }),
-    field(t.editor.icon, glyph),
+    glyph.element,
     field(t.editor.color, color),
     field(t.editor.size, size),
   ];
@@ -52,7 +73,7 @@ export function editBlockAppearance(block, save, types = []) {
   const subtitle = textInput(block.subtitle || "", t.editor.subtitle);
   subtitle.maxLength = 120;
   const kind = selectInput(options(types, t.blocks), block.type);
-  const glyph = selectInput(options(ICONS, t.editor.icons, true), block.icon || "");
+  const glyph = iconPicker(block.icon);
   const color = selectInput(options(COLORS, t.editor.colors), block.color || "default");
   const height = selectInput([
     { value: "compact", label: t.editor.heightCompact },
@@ -66,7 +87,7 @@ export function editBlockAppearance(block, save, types = []) {
     ...(block.type === "metric" ? [field(t.editor.metricSource, metric)] : []),
     field(t.editor.label, name),
     ...(block.type === "headline" ? [field(t.editor.subtitle, subtitle)] : []),
-    field(t.editor.icon, glyph),
+    glyph.element,
     field(t.editor.color, color),
     field(t.editor.blockHeight, height),
     h("div", { class: "row" }, [

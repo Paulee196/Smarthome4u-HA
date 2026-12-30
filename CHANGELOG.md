@@ -2,6 +2,16 @@
 
 Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+## [0.21.0]
+
+- V nabídce ploch v horní liště zvolte **Upravit plochu**. V běžném režimu nejsou vidět nástroje editoru.
+- Pro klepnutí, dvojklepnutí a podržení můžete samostatně vybrat cíl, akci, hodnotu a potvrzení. Pro složitější postupy vyberte skript Home Assistantu. Gesta na pozadí bloku neovládají jeho vnitřní tlačítka.
+- Karty zařízení mají volitelnou doplňkovou entitu a náhled detailu přes tři tečky. Lze použít názvy ikon jako `mdi:thermometer` nebo ikony ze sad načtených ve frontendu Home Assistantu.
+- Na telefonu lze měnit rozměry karty zařízení tažením za pravý dolní roh. Prohlížeč si pamatuje zvolenou plochu podle účtu a šířky obrazovky.
+- Horní lišta používá logo SmartHome4U a barvy webu. Logo je dostupné lokálně bez připojení k webu.
+
+Po aktualizaci restartujte Home Assistant a znovu načtěte panel. Před změnami doporučujeme zálohu.
+
 ## [0.20.19]
 
 Při aktualizaci z 0.19.16 získáte také nový výběr zařízení podle místnosti

@@ -193,6 +193,10 @@ class Smarthome4uPanel extends HTMLElement {
         <header class="header">
           <div class="header__left">
             <button type="button" class="header__ha-menu" aria-label="Menu Home Assistant" title="Home Assistant">☰</button>
+            <picture class="header__brand">
+              <source media="(max-width: 999px)" srcset="${new URL("brand-mark.png", import.meta.url)}">
+              <img src="${new URL("brand.png", import.meta.url)}" alt="${t.editor.brand}">
+            </picture>
             <h1 class="header__title" id="view-title">Domů</h1>
           </div>
           <div class="header__center">
@@ -222,7 +226,7 @@ class Smarthome4uPanel extends HTMLElement {
     this._shell = shell;
     this._startClock();
     setHost(root);
-    mount(root);
+    mount(root, this._hass?.user?.id);
 
     this._uplatnitMotiv();
     window.addEventListener(MOTIV_ZMENEN, () => this._uplatnitMotiv());

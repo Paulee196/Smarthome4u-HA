@@ -38,7 +38,7 @@ const entity=(kind,id,name,state,unit,deviceClass)=>({
     entity('switch','device_'+i,'Zásuvka '+i,'off'))});
   model.board.blocks=[];
   await go();
-  await page.locator('#uprava-button').click();
+  await page.locator('#dashboard-picker').selectOption('__studio__');
   await page.locator('.dashboard-studio__type[data-type=entity]').click();
   const picker=page.locator('.device-picker');
   await picker.locator('.tile--volba').first().waitFor();

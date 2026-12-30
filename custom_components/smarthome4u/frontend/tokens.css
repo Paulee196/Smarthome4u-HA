@@ -28,7 +28,12 @@
   /* ================================================================ */
 
   /* --- Plochy --- */
-  --sh-bg: #0b0e14;
+  --sh-bg: #100e24;
+  --sh-brand-paper: #fff;
+  --sh-brand-width: 144px;
+  --sh-brand-mark: 32px;
+  --sh-brand-line: 3px;
+  --sh-phone-unit: 128px;
   --sh-surface: #12161f;
   --sh-surface-raised: #1a1f2b;
   --sh-surface-hover: #202636;
@@ -207,17 +212,17 @@
   --sh-border-strong: #c6cfdb;
   --sh-overlay: rgba(28, 31, 39, 0.5);
 
-  --sh-text: #1c1f27;
+  --sh-text: #16113a;
   --sh-text-muted: #5d6676;
   --sh-text-faint: #636e80;
 
   /* Tyrkysová z webu je na bílé moc světlá pro text. Výplně ji drží,
      text a ikony berou tmavší odstín, aby vyšel kontrast. */
-  --sh-accent: #00c4a7;
+  --sh-accent: #09e1c0;
   --sh-accent-hover: #09e1c0;
   --sh-accent-text: #06231f;
   --sh-accent-ink: #067562;
-  --sh-accent-2: #5b5bff;
+  --sh-accent-2: #4a0fc0;
   --sh-accent-quiet: rgba(0, 196, 167, 0.14);
   --sh-accent-line: rgba(0, 196, 167, 0.5);
   --sh-tile-mint-bg: #e7f8f3;

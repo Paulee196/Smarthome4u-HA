@@ -634,3 +634,6 @@ Nejdřív opravit kritickou produktovou smlouvu v
 rolí uživatel/technik/admin a jasnou navaznost Smarthome4u dashboardu na Home
 Assistant. Teprve potom doladit vzhled podle zpětné vazby a pak v1.0: audit
 webu smarthome4u.cz pro finální barvy, logo a ikona.
+
+## 0.21.0
+Editor je dostupný z nabídky dashboardů. Přibyly vlastní cíle gest, potvrzení akcí, doplňková entita, ikony ha-icon, mobilní změna velikosti karty a lokální preference vybrané plochy. Zdroje loga jsou https://smarthome4u.cz/wp-content/uploads/2025/02/logo-480x100.png a https://smarthome4u.cz/wp-content/uploads/2026/03/jen-logo-150x150.png. Kontrola gest v prohlížeči se spouští pomocí node scripts/check_gestures.cjs.
