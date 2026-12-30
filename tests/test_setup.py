@@ -274,6 +274,10 @@ async def test_vlastni_dashboardy_a_obnova_prehledu(
     assert initial["preset"] == "overview"
     current = await (await client.get("/api/smarthome4u/model")).json()
     assert current["preset"] == "overview"
+    scoped = await (await client.get("/api/smarthome4u/model", params={"board": ident})).json()
+    assert scoped["preset"] == ident
+    invalid = await (await client.get("/api/smarthome4u/model?board=unknown")).json()
+    assert invalid["preset"] == "overview"
     switched = await client.post("/api/smarthome4u/preset", json={"preset": ident})
     assert switched.status == 200
 

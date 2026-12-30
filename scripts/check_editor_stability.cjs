@@ -23,13 +23,13 @@ await page.route('http://localhost:43622/**',async route=>{
   if(p.endsWith('/dashboard')){writes++; model.board=req.postDataJSON();await new Promise(r=>setTimeout(r,130))}
   return route.fulfill({json:{kiosk:true,undo:true,redo:false}})
  }
- if(!/^\/[\w-]+\.(js|css)$/.test(p))return route.abort();
+ if(!/^\/[\w-]+\.(js|css|png)$/.test(p))return route.abort();
  return route.fulfill({path:path.join(front,p)})
 });
 await page.goto('http://localhost:43622/');
 const l=s=>page.locator(s);
 const btn=name=>page.getByRole('button',{name,exact:true});
-await btn('Upravit plochu').click();
+await l('#dashboard-picker').selectOption('__studio__');
 const panel=l('.dashboard-editor__panel');
 const scroll=async()=>l('.shell').evaluate(e=>[e.scrollTop,document.scrollingElement.scrollTop]);
 
@@ -64,11 +64,11 @@ await btn('Karta').click();
 await text.first().fill('Rychlá změna');
 await text.nth(1).fill('Novější popis');
 await btn('Hotovo').click();
-await btn('Upravit plochu').waitFor();
+await l('#dashboard-picker').waitFor();
 assert.equal(model.board.blocks[7].title,'Rychlá změna');
 assert.equal(model.board.blocks[7].subtitle,'Novější popis');
 await page.setViewportSize({width:390,height:844});
-await btn('Upravit plochu').click();
+await l('#dashboard-picker').selectOption('__studio__');
 await l('.dashboard-stage__card-tools').nth(7).locator('button').first().click();
 await text.first().fill('Telefon');
 await text.nth(1).fill('Ještě píšu');
@@ -88,7 +88,7 @@ model.board = {columns:4,blocks:[{id:'rooms',type:'auto_rooms',roomView:'grid',
  position:posRoom,roomLayouts:{chodba:{fontSize:12},koupelna:{title:'Koupelna'}}}]};
 await page.setViewportSize({width:1280,height:840});
 await page.reload();
-await btn('Upravit plochu').click();
+await l('#dashboard-picker').selectOption('__studio__');
 const rooms = l('.auto-rooms__room');
 const hall = rooms.first();
 const bath = rooms.nth(1);
@@ -180,7 +180,7 @@ await page.waitForTimeout(600);
 assert.equal(layouts().chodba.heightPx,270);
 assert(layouts().chodba.widthPct>35);
 await btn('Hotovo').click();
-await btn('Upravit plochu').waitFor();
+await l('#dashboard-picker').waitFor();
 await page.reload();
 await hall.waitFor();
 assert.equal((await hall.boundingBox()).height,270);
@@ -191,7 +191,7 @@ await page.setViewportSize({width:390,height:844});
 await page.reload();
 await hall.waitFor();
 assert.equal((await hall.boundingBox()).width,(await bath.boundingBox()).width);
-await btn('Upravit plochu').click();
+await l('#dashboard-picker').selectOption('__studio__');
 await l('.dashboard-stage__card-tools button').first().click();
 await panel.locator('select').first().selectOption('chodba');
 await btn('Velikost').click();
@@ -226,7 +226,7 @@ model.rooms=[corridor];
 model.board.blocks[0].roomLayouts={chodba:{widthPct:100,heightPx:450}};
 await page.setViewportSize({width:1120,height:840});
 await page.reload();
-await btn('Upravit plochu').click();
+await l('#dashboard-picker').selectOption('__studio__');
 await bell.locator('.tile-grip').waitFor();
 const wideBefore=await bell.boundingBox();
 await dragBy(bell.locator('.tile-grip'),75,-50);

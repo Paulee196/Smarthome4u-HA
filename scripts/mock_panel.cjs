@@ -23,7 +23,7 @@ module.exports=async function mockPanel(page,front,tag,model,commands,getKiosk){
     if(p.endsWith('/dashboard')) model.board=req.postDataJSON();
     if(p.startsWith('/api/')) return route.fulfill({json:{kiosk:getKiosk(),landing:false,ok:true,
       updates:[],counts:{devices:0,entities:0,integrations:0,automations:0},users:[model.user],adminUserId:model.user.id,dashboards:model.dashboards,scenes:model.scenes||[],scripts:[],automations:[],devices:[],helpers:[],configured:[],discovered:[]}});
-    if(!/^\/[\w-]+\.(js|css)$/.test(p))return route.abort();
+    if(!/^\/[\w-]+\.(js|css|png)$/.test(p))return route.abort();
     return route.fulfill({path:path.join(front,p)});
   });
 }

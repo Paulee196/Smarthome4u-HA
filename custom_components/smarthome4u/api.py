@@ -11,6 +11,7 @@ import binascii
 import hashlib
 import logging
 import os
+import re
 import tempfile
 import uuid
 from functools import wraps
@@ -238,7 +239,11 @@ class ModelView(Sh4uView):
         home = Home(self.hass, presentation, user=user)
         visible = settings.dashboards_for(user.id, self.role(request)) if settings else []
         selected = presentation.preset if presentation else "overview"
-        if request.query.get("initial") == "1" and any(
+        # A local screen preference may only select an already visible dashboard.
+        preferred = request.query.get("board")
+        if preferred and any(item["id"] == preferred for item in visible):
+            selected = preferred
+        elif request.query.get("initial") == "1" and any(
                 item["id"] == "overview" for item in visible):
             if selected != "overview" and presentation is not None:
                 await presentation.set_preset("overview")
@@ -1749,13 +1754,64 @@ IKONY_DLAZDIC = frozenset({
 })
 
 
-def tile_gestures(raw: dict) -> dict[str, str]:
-    """Only allow known actions on the tile's own entity."""
-    return {
-        key: raw[key] for key in ("tapAction", "doubleTapAction", "holdAction")
-        if raw.get(key) in ("default", "details", "more-info", "none",
-                            "toggle", "turn_on", "turn_off")
-    }
+def tile_icon(value: Any) -> bool:
+    return isinstance(value, str) and (
+        value in IKONY_DLAZDIC or
+        re.fullmatch(r"[a-zA-Z0-9_-]{1,40}:[a-zA-Z0-9_.-]{1,100}", value) is not None
+    )
+
+
+def tile_gestures(raw: dict) -> dict[str, Any]:
+    """Store declarative settings only. Actions still use the permission-checked API."""
+    clean = {}
+    for key in ("tapAction", "doubleTapAction", "holdAction"):
+        action = raw.get(key)
+        if action in ("default", "details", "more-info", "none",
+                      "toggle", "turn_on", "turn_off"):
+            clean[key] = action
+            continue
+        if not isinstance(action, dict):
+            continue
+        mode = action.get("action")
+        item = {"action": mode, "confirmation": action.get("confirmation") is True}
+        if mode == "navigate":
+            board = action.get("dashboard")
+            if board is None or board == "":
+                clean[key] = item
+                continue
+            if not isinstance(board, str) or not 1 <= len(board) <= 120:
+                clean[key] = "none"
+                continue
+            item["dashboard"] = board
+        elif mode == "perform-action":
+            target = action.get("entityRef")
+            command = action.get("command")
+            if not target and not command:
+                clean[key] = item
+                continue
+            if isinstance(target, str) and 1 <= len(target) <= 160 and not command:
+                clean[key] = {**item, "entityRef": target}
+                continue
+            if not isinstance(target, str) or not 1 <= len(target) <= 160 or command not in (
+                "toggle", "turn_on", "turn_off", "brightness", "position", "speed",
+                "open", "close", "stop", "activate", "run", "press", "temperature",
+                "play", "pause", "start", "cancel", "set"
+            ):
+                clean[key] = "none"
+                continue
+            item.update(entityRef=target, command=command)
+            if command in ("brightness", "position", "speed", "temperature", "set"):
+                value = action.get("value")
+                low, high = (0, 100) if command in ("brightness", "position", "speed") else (-1000000, 1000000)
+                if type(value) not in (int, float) or not low <= value <= high:
+                    clean[key] = "none"
+                    continue
+                item["value"] = value
+        elif mode not in ("default", "details", "more-info", "none", "toggle", "turn_on", "turn_off"):
+            clean[key] = "none"
+            continue
+        clean[key] = item
+    return clean
 
 
 def dashboard_tile_style(raw: Any) -> dict[str, str | int]:
@@ -1783,7 +1839,7 @@ def tile_style(raw: Any) -> dict[str, str]:
         ("size", VELIKOSTI_DLAZDIC),
     ):
         value = raw.get(key)
-        if isinstance(value, str) and value in allowed:
+        if isinstance(value, str) and (value in allowed or (key == "icon" and tile_icon(value))):
             result[key] = value
     return result
 
@@ -1931,7 +1987,7 @@ class DashboardView(Sh4uView):
                 novy["title"] = nadpis.strip()[:60]
             if isinstance(blok.get("subtitle"), str):
                 novy["subtitle"] = blok["subtitle"].strip()[:120]
-            if isinstance(blok.get("icon"), str) and blok["icon"] in IKONY_DLAZDIC:
+            if tile_icon(blok.get("icon")):
                 novy["icon"] = blok["icon"]
             if isinstance(blok.get("color"), str) and blok["color"] in BARVY_DLAZDIC:
                 novy["color"] = blok["color"]
@@ -1980,10 +2036,25 @@ class DashboardView(Sh4uView):
                     novy["mediaRef"] = ref
             if typ == "entity":
                 novy.update(tile_gestures(blok))
+                if isinstance(blok.get("extraRef"), str) and blok["extraRef"]:
+                    extra = refs.normalize_ref(self.hass, blok["extraRef"])
+                    if extra and extra != novy.get("entityRef"):
+                        novy["extraRef"] = extra
+                for field, limit in (("phoneColumns", 2), ("phoneRows", 15)):
+                    value = blok.get(field)
+                    if type(value) is int and 1 <= value <= limit:
+                        novy[field] = value
             elif blok.get("tapAction") in ("default", "details", "none") or (
                 typ == "playing" and blok.get("tapAction") == "play_pause"
             ):
                 novy["tapAction"] = blok["tapAction"]
+
+            if typ != "entity" and isinstance(blok.get("backgroundActions"), dict):
+                actions = tile_gestures(blok["backgroundActions"])
+                novy["backgroundActions"] = {
+                    key: value for key, value in actions.items()
+                    if isinstance(value, dict) and value.get("action") in ("navigate", "perform-action")
+                }
 
             # Šířka bloku ve sloupcích. Víc než má plocha sloupců nejde.
             sirka = blok.get("cols")
