@@ -208,6 +208,19 @@ export function gestureFields(entity, settings, change) {
           config = { action: "perform-action", entityRef: picker.value, confirmation: true };
           populate(); commit();
         };
+        if (targets.length > 10) {
+          const search = textInput("", t.editor.findTarget);
+          search.type = "search";
+          search.setAttribute("aria-label", t.editor.findTarget);
+          const fold = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+          search.oninput = () => {
+            const query = fold(search.value.trim());
+            for (const option of picker.options) {
+              option.hidden = Boolean(option.value && !option.selected && !fold(option.textContent).includes(query));
+            }
+          };
+          sub.append(search);
+        }
         sub.append(field(t.editor.targetEntity, picker));
         if (target) {
           const commands = commandsFor(target);
@@ -217,7 +230,12 @@ export function gestureFields(entity, settings, change) {
             config.command = command.value;
             delete config.value;
             if (["brightness", "position", "speed"].includes(config.command)) config.value = 50;
-            if (["temperature", "set"].includes(config.command)) config.value = Number(target.attributes?.temperature ?? target.state) || 0;
+            if (["temperature", "set"].includes(config.command)) {
+              const initial = config.command === "temperature"
+                ? target.attributes?.temperature ?? target.attributes?.current_temperature ?? 21
+                : target.state;
+              config.value = Number.isFinite(Number(initial)) ? Number(initial) : 0;
+            }
             populate(); commit();
           };
           sub.append(field(t.editor.command, command));

@@ -961,6 +961,7 @@ export const t = {
     backgroundHint: "Gesta platí pro záhlaví a volné místo na kartě. Tlačítka a dlaždice uvnitř mají vlastní ovládání.",
     customAction: "Provést akci",
     dashboardAction: "Přejít na plochu",
+    findTarget: "Hledat cílovou entitu podle názvu nebo ID",
     targetEntity: "Cílová entita",
     command: "Akce",
     commandValue: "Hodnota",
